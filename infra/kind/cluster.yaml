@@ -1,0 +1,23 @@
+# Local cluster: 1 control plane + 3 workers.
+# Worker labels copy GKE so the same manifests work on both.
+#   worker   -> on-demand node: stateful pieces (storage, Postgres, NATS)
+#   worker2+3 -> "spot" nodes: render workers only (taint added by cluster-up.sh)
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: reelfarm
+nodes:
+  - role: control-plane
+  - role: worker
+    labels:
+      reelfarm.io/pool: on-demand
+      node.kubernetes.io/instance-type: e2-standard-4
+  - role: worker
+    labels:
+      reelfarm.io/pool: spot
+      cloud.google.com/gke-spot: "true"
+      node.kubernetes.io/instance-type: e2-standard-4
+  - role: worker
+    labels:
+      reelfarm.io/pool: spot
+      cloud.google.com/gke-spot: "true"
+      node.kubernetes.io/instance-type: e2-standard-4

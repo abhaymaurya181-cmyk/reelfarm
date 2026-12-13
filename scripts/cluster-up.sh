@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Create the local kind cluster and install object storage. Safe to re-run.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+CLUSTER=reelfarm
+NS=reelfarm
+
+for tool in docker kind kubectl; do
+  command -v "$tool" >/dev/null || { echo "Missing: $tool (see docs/progress.md, Phase 0)"; exit 1; }
+done
+docker info >/dev/null 2>&1 || { echo "Docker is not running. Try: sudo systemctl start docker"; exit 1; }
+
+# 1. Cluster
+if kind get clusters | grep -qx "$CLUSTER"; then
+  echo "Cluster '$CLUSTER' already exists."
+else
+  kind create cluster --config infra/kind/cluster.yaml
+fi
+kubectl config use-context "kind-$CLUSTER" >/dev/null
+
+# 2. Spot nodes only accept pods that tolerate spot (same taint we will use on GKE)
+kubectl taint nodes -l cloud.google.com/gke-spot=true \
+  cloud.google.com/gke-spot=true:NoSchedule --overwrite >/dev/null
+
+# 3. Local dev credentials (generated once, kept in gitignored .env)
+if [[ ! -f .env ]]; then
+  cp .env.example .env
+  sed -i "s|^S3_ACCESS_KEY=.*|S3_ACCESS_KEY=reelfarm-$(openssl rand -hex 4)|" .env
+  sed -i "s|^S3_SECRET_KEY=.*|S3_SECRET_KEY=$(openssl rand -hex 20)|" .env
+  echo "Wrote local dev credentials to .env"
+fi
+set -a; source .env; set +a
+
+# 4. Storage
+kubectl apply -f infra/k8s/namespace.yaml
+kubectl -n "$NS" create secret generic seaweedfs-s3-config \
+  --from-literal=s3.json="{\"identities\":[{\"name\":\"reelfarm\",\"credentials\":[{\"accessKey\":\"$S3_ACCESS_KEY\",\"secretKey\":\"$S3_SECRET_KEY\"}],\"actions\":[\"Admin\",\"Read\",\"List\",\"Tagging\",\"Write\"]}]}" \
+  --dry-run=client -o yaml | kubectl apply -f -
+kubectl apply -f infra/k8s/storage/
+kubectl -n "$NS" rollout status deploy/seaweedfs --timeout=180s
+
+# 5. Bucket for rendered frames
+echo "s3.bucket.create -name $S3_BUCKET" \
+  | kubectl -n "$NS" exec -i deploy/seaweedfs -- weed shell -master=localhost:9333 >/dev/null 2>&1 || true
+echo "s3.bucket.list" | kubectl -n "$NS" exec -i deploy/seaweedfs -- weed shell -master=localhost:9333
+
+echo
+echo "Ready. Reach S3 from your laptop with:"
+echo "  kubectl -n $NS port-forward svc/seaweedfs 8333:8333"

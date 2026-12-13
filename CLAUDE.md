@@ -63,12 +63,14 @@ real production engineering, not a tutorial.
 ```bash
 make up       # create the kind cluster + storage
 make status   # show nodes and pods
+make render-one  # Phase 1 demo: render one frame on a spot node
 make down     # delete the cluster
 ```
 
 ## Layout
 
 ```
+worker/         render worker image: Blender + Python wrapper, scene generator
 infra/kind/     kind cluster config
 infra/k8s/      Kubernetes manifests, one folder per component
 scripts/        cluster and demo scripts

@@ -10,7 +10,7 @@ spec:
   accessModes: [ReadWriteOnce]
   resources:
     requests:
-      storage: 5Gi
+      storage: 10Gi
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -44,8 +44,10 @@ spec:
             - -s3
             - -s3.port=8333
             - -s3.config=/etc/seaweedfs/s3.json
-            - -master.volumeSizeLimitMB=512   # small volumes so a 5Gi disk holds several
-            - -volume.max=8
+            # Each bucket gets its own volumes, created 7 at a time. Small volumes
+            # with a high cap leave room for many buckets: 64 x 128 MB = 8 GB.
+            - -master.volumeSizeLimitMB=128
+            - -volume.max=64
           ports:
             - { name: s3, containerPort: 8333 }
             - { name: master, containerPort: 9333 }

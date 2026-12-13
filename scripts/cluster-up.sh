@@ -37,12 +37,19 @@ kubectl apply -f infra/k8s/namespace.yaml
 kubectl -n "$NS" create secret generic seaweedfs-s3-config \
   --from-literal=s3.json="{\"identities\":[{\"name\":\"reelfarm\",\"credentials\":[{\"accessKey\":\"$S3_ACCESS_KEY\",\"secretKey\":\"$S3_SECRET_KEY\"}],\"actions\":[\"Admin\",\"Read\",\"List\",\"Tagging\",\"Write\"]}]}" \
   --dry-run=client -o yaml | kubectl apply -f -
+# Workers read the same keys from their own Secret (AWS_* names, as boto3 expects).
+kubectl -n "$NS" create secret generic s3-credentials \
+  --from-literal=AWS_ACCESS_KEY_ID="$S3_ACCESS_KEY" \
+  --from-literal=AWS_SECRET_ACCESS_KEY="$S3_SECRET_KEY" \
+  --dry-run=client -o yaml | kubectl apply -f -
 kubectl apply -f infra/k8s/storage/
 kubectl -n "$NS" rollout status deploy/seaweedfs --timeout=180s
 
-# 5. Bucket for rendered frames
-echo "s3.bucket.create -name $S3_BUCKET" \
-  | kubectl -n "$NS" exec -i deploy/seaweedfs -- weed shell -master=localhost:9333 >/dev/null 2>&1 || true
+# 5. Buckets: scenes (inputs) and frames (rendered output)
+for bucket in scenes frames; do
+  echo "s3.bucket.create -name $bucket" \
+    | kubectl -n "$NS" exec -i deploy/seaweedfs -- weed shell -master=localhost:9333 >/dev/null 2>&1 || true
+done
 echo "s3.bucket.list" | kubectl -n "$NS" exec -i deploy/seaweedfs -- weed shell -master=localhost:9333
 
 echo

@@ -1,0 +1,45 @@
+# Generate the Phase 1 sample scene and upload it to the scenes bucket.
+# No spot toleration: it runs on the on-demand node.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: make-scene
+  namespace: reelfarm
+  labels:
+    app.kubernetes.io/part-of: reelfarm
+    app.kubernetes.io/component: scene-generator
+spec:
+  backoffLimit: 1
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/part-of: reelfarm
+        app.kubernetes.io/component: scene-generator
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: worker
+          image: reelfarm-worker:0.1.0
+          imagePullPolicy: IfNotPresent
+          args: [make-scene, --name, demo-c3, --complexity, "3", --seed, "1", --frames, "100"]
+          envFrom:
+            - secretRef: { name: s3-credentials }
+          env:
+            - { name: S3_ENDPOINT, value: "http://seaweedfs:8333" }
+            - { name: HOME, value: /tmp }
+          resources:
+            requests: { cpu: 500m, memory: 512Mi }
+            limits: { cpu: "1", memory: 1Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: {}

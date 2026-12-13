@@ -1,0 +1,57 @@
+# Render one frame on a spot node and upload the PNG + a timing record.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: render-frame
+  namespace: reelfarm
+  labels:
+    app.kubernetes.io/part-of: reelfarm
+    app.kubernetes.io/component: render-worker
+spec:
+  backoffLimit: 2
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/part-of: reelfarm
+        app.kubernetes.io/component: render-worker
+    spec:
+      restartPolicy: Never
+      # Spot only: select spot nodes and accept their taint (same keys as GKE).
+      nodeSelector:
+        cloud.google.com/gke-spot: "true"
+      tolerations:
+        - { key: cloud.google.com/gke-spot, operator: Equal, value: "true", effect: NoSchedule }
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: worker
+          image: reelfarm-worker:0.1.0
+          imagePullPolicy: IfNotPresent
+          args: [render-frame, --scene, demo-c3.blend, --frame, "1", --job-id, phase1-demo]
+          envFrom:
+            - secretRef: { name: s3-credentials }
+          env:
+            - { name: S3_ENDPOINT, value: "http://seaweedfs:8333" }
+            - { name: HOME, value: /tmp }
+            # Blender threads = CPU limit, so it doesn't fight the CFS quota.
+            - name: BLENDER_THREADS
+              valueFrom:
+                resourceFieldRef: { containerName: worker, resource: limits.cpu }
+            - name: NODE_NAME
+              valueFrom: { fieldRef: { fieldPath: spec.nodeName } }
+            - name: POD_NAME
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
+          resources:
+            requests: { cpu: "2", memory: 1Gi }
+            limits: { cpu: "2", memory: 2Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: {}

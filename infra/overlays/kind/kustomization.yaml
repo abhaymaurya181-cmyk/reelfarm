@@ -1,0 +1,15 @@
+# Local kind cluster: SeaweedFS for storage, images loaded with `kind load`.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../k8s
+  - ../../k8s/storage
+configMapGenerator:
+  - name: storage
+    namespace: reelfarm
+    options: { disableNameSuffixHash: true }  # one-off Jobs (jobs/) refer to it by name
+    literals:
+      - STORAGE_BACKEND=s3
+      - S3_ENDPOINT=http://seaweedfs:8333
+      - SCENES_BUCKET=scenes
+      - FRAMES_BUCKET=frames

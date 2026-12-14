@@ -1,0 +1,16 @@
+# Base: ReelFarm's own workloads, the same on kind and GKE.
+# Apply an overlay, never this directly:
+#   kubectl apply -k infra/overlays/kind
+#   scripts/gke-up.sh (renders infra/overlays/gke with the project's registry)
+# Not here: Postgres cluster (applied after the CNPG operator), one-off Jobs
+# (jobs/), and SeaweedFS (kind only: k8s/storage, used by the kind overlay).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - api/api.yaml
+  - worker/rbac.yaml
+  - worker/worker.yaml
+  - worker/scaledobject.yaml
+  - ui/ui.yaml
+  - monitoring/monitors.yaml
+  - monitoring/dashboard-reelfarm.yaml

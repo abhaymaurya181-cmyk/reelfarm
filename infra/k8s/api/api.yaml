@@ -1,4 +1,11 @@
 # Job API. An init container runs database migrations before the API starts.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: api
+  namespace: reelfarm
+  labels: { app.kubernetes.io/name: api, app.kubernetes.io/part-of: reelfarm }
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -13,6 +20,8 @@ spec:
     metadata:
       labels: { app.kubernetes.io/name: api, app.kubernetes.io/part-of: reelfarm }
     spec:
+      serviceAccountName: api  # on GKE: mapped to a Google identity that may read the buckets
+      automountServiceAccountToken: false  # the API never calls the Kubernetes API
       nodeSelector:
         reelfarm.io/pool: on-demand
       securityContext:
@@ -20,7 +29,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       initContainers:
         - name: migrate
-          image: reelfarm-api:0.6.0
+          image: reelfarm-api:0.7.0
           command: [alembic, upgrade, head]
           env: &env
             - name: DATABASE_URL
@@ -35,7 +44,7 @@ spec:
             capabilities: { drop: [ALL] }
       containers:
         - name: api
-          image: reelfarm-api:0.6.0
+          image: reelfarm-api:0.7.0
           ports: [{ name: http, containerPort: 8000 }]
           env:
             - name: DATABASE_URL
@@ -43,10 +52,11 @@ spec:
             - { name: NATS_URL, value: "nats://nats:4222" }
             - { name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://otel-collector.monitoring.svc.cluster.local:4318" }
             - { name: OTEL_SERVICE_NAME, value: reelfarm-api }
-            # Phase 7: read-only S3 use (scene list, frame PNGs for the UI)
-            - { name: S3_ENDPOINT, value: "http://seaweedfs:8333" }
+          # Object storage (scene list, frame PNGs for the UI). The overlay decides:
+          # SeaweedFS + keys on kind, GCS + Workload Identity (no keys) on GKE.
           envFrom:
-            - secretRef: { name: s3-credentials }
+            - configMapRef: { name: storage }
+            - secretRef: { name: s3-credentials, optional: true }
           readinessProbe:
             httpGet: { path: /readyz, port: http }
             periodSeconds: 5

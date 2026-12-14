@@ -12,9 +12,36 @@ class FakeS3:
         return {"Body": io.BytesIO(b"png")}
 
 
-def test_read_frame_splits_bucket_from_output_key(monkeypatch):
+class FakeBlob:
+    def __init__(self, calls, bucket, key):
+        self.calls, self.bucket, self.key = calls, bucket, key
+
+    def download_as_bytes(self):
+        self.calls.append((self.bucket, self.key))
+        return b"png"
+
+
+class FakeGCS:
+    def __init__(self):
+        self.calls = []
+
+    def bucket(self, name):
+        calls = self.calls
+        return type("B", (), {"blob": lambda _self, key: FakeBlob(calls, name, key)})()
+
+
+def test_read_frame_splits_bucket_from_output_key_s3(monkeypatch):
     # The worker stores output_key as "<bucket>/<key>" (Phase 2), not the bare key.
     fake = FakeS3()
-    monkeypatch.setattr(storage, "client", lambda: fake)
+    monkeypatch.setenv("STORAGE_BACKEND", "s3")
+    monkeypatch.setattr(storage, "_s3", lambda: fake)
     assert storage.read_frame("frames/jobs/abc/frame_0001.png") == b"png"
     assert fake.calls == [("frames", "jobs/abc/frame_0001.png")]
+
+
+def test_read_frame_gcs(monkeypatch):
+    fake = FakeGCS()
+    monkeypatch.setenv("STORAGE_BACKEND", "gcs")
+    monkeypatch.setattr(storage, "_gcs", lambda: fake)
+    assert storage.read_frame("rf-frames/jobs/abc/frame_0001.png") == b"png"
+    assert fake.calls == [("rf-frames", "jobs/abc/frame_0001.png")]

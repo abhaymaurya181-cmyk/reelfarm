@@ -1,22 +1,22 @@
-"""Read-only S3 access for the UI: list scenes, fetch rendered frames.
+"""Read-only object storage for the UI: list scenes, fetch rendered frames.
 
-The browser never talks to S3 (SeaweedFS is not exposed). The API streams the
-bytes, so S3 keys stay inside the cluster. Reads S3_ENDPOINT,
-AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY from the environment.
+The browser never talks to storage: the API streams the bytes. Two backends,
+picked by STORAGE_BACKEND (same as the worker):
+  s3  (default, kind): SeaweedFS via boto3; S3_ENDPOINT + AWS_* keys.
+  gcs (GKE): Google Cloud Storage via Workload Identity; no keys.
 """
 
 import os
 from functools import cache
 
-import boto3
-from botocore.config import Config
-
 SCENES_BUCKET = os.environ.get("SCENES_BUCKET", "scenes")
-FRAMES_BUCKET = os.environ.get("FRAMES_BUCKET", "frames")
 
 
 @cache
-def client():
+def _s3():
+    import boto3
+    from botocore.config import Config
+
     return boto3.client(
         "s3",
         endpoint_url=os.environ["S3_ENDPOINT"],
@@ -25,13 +25,30 @@ def client():
     )
 
 
+@cache
+def _gcs():
+    from google.cloud import storage as gcs
+
+    return gcs.Client()
+
+
+def backend() -> str:
+    return os.environ.get("STORAGE_BACKEND", "s3")
+
+
 def list_scenes() -> list[dict]:
-    out = client().list_objects_v2(Bucket=SCENES_BUCKET)
-    return [{"key": o["Key"], "size": o["Size"]} for o in out.get("Contents", [])
-            if o["Key"].endswith(".blend")]
+    if backend() == "gcs":
+        blobs = _gcs().list_blobs(SCENES_BUCKET)
+        items = [{"key": b.name, "size": b.size or 0} for b in blobs]
+    else:
+        out = _s3().list_objects_v2(Bucket=SCENES_BUCKET)
+        items = [{"key": o["Key"], "size": o["Size"]} for o in out.get("Contents", [])]
+    return [i for i in items if i["key"].endswith(".blend")]
 
 
 def read_frame(output_key: str) -> bytes:
     """`output_key` is what the worker stores: "<bucket>/<key>"."""
     bucket, _, key = output_key.partition("/")
-    return client().get_object(Bucket=bucket, Key=key)["Body"].read()
+    if backend() == "gcs":
+        return _gcs().bucket(bucket).blob(key).download_as_bytes()
+    return _s3().get_object(Bucket=bucket, Key=key)["Body"].read()

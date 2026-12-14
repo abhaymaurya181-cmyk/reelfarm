@@ -50,7 +50,7 @@ async def publish_event(js, ev: dict) -> None:
     event(f"frame_{ev['type']}", **ev)
 
 
-async def handle(js, s3, msg) -> None:
+async def handle(js, store, msg) -> None:
     task = json.loads(msg.data)
     attempt = msg.metadata.num_delivered
     base = {"job_id": task["job_id"], "frame": task["frame"], "attempt": attempt}
@@ -76,7 +76,7 @@ async def handle(js, s3, msg) -> None:
             with tempfile.TemporaryDirectory() as tmp:
                 # to_thread copies contextvars, so spans inside stay in this trace
                 record = await asyncio.to_thread(
-                    render_and_upload, s3, task["job_id"], task["scene_key"], task["frame"],
+                    render_and_upload, store, task["job_id"], task["scene_key"], task["frame"],
                     Path(tmp), task.get("samples"), attempt,
                 )
         except Exception as e:  # Blender error, missing scene, S3 error...
@@ -124,7 +124,7 @@ async def run() -> None:
 
     tracing.setup()
     NODE.update(node_info.lookup())
-    s3 = storage.client()
+    store = storage.client()
     metrics.serve()
     event("worker_ready", blender=blender.version(), threads=blender.threads())
     done = 0
@@ -137,7 +137,7 @@ async def run() -> None:
             if stop.is_set():
                 await msg.nak()  # fetched just as we were told to stop: hand it back now
                 continue
-            await handle(js, s3, msg)  # never cut short: finish, upload, ack
+            await handle(js, store, msg)  # never cut short: finish, upload, ack
             done += 1
 
     # Events were confirmed by JetStream (js.publish waits for the reply); flush

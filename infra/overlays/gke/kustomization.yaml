@@ -1,0 +1,26 @@
+# GKE: GCS with Workload Identity (no keys), images from Artifact Registry.
+# PROJECT_ID, REGISTRY and IMAGE_TAG are filled in by scripts/gke-up.sh from
+# Terraform outputs; render with: kubectl kustomize infra/overlays/gke
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../k8s
+configMapGenerator:
+  - name: storage
+    namespace: reelfarm
+    options: { disableNameSuffixHash: true }
+    literals:
+      - STORAGE_BACKEND=gcs
+      - SCENES_BUCKET=PROJECT_ID-scenes
+      - FRAMES_BUCKET=PROJECT_ID-frames
+images:
+  - { name: reelfarm-api, newName: REGISTRY/reelfarm-api, newTag: IMAGE_TAG }
+  - { name: reelfarm-worker, newName: REGISTRY/reelfarm-worker, newTag: IMAGE_TAG }
+  - { name: reelfarm-ui, newName: REGISTRY/reelfarm-ui, newTag: IMAGE_TAG }
+patches:
+  # One e2-standard-4 spot node fits one 2-CPU worker; the spot pool has at most 3 nodes.
+  - target: { kind: ScaledObject, name: worker }
+    patch: |-
+      - op: replace
+        path: /spec/maxReplicaCount
+        value: 3

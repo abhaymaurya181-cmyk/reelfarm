@@ -18,18 +18,19 @@ spec:
         app.kubernetes.io/component: scene-generator
     spec:
       restartPolicy: Never
+      serviceAccountName: worker  # on GKE: may write to the scenes bucket
       securityContext:
         runAsNonRoot: true
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: worker
-          image: reelfarm-worker:0.1.0
+          image: reelfarm-worker:0.7.0
           imagePullPolicy: IfNotPresent
           args: [make-scene, --name, demo-c3, --complexity, "3", --seed, "1", --frames, "100"]
-          envFrom:
-            - secretRef: { name: s3-credentials }
+          envFrom:  # same storage settings as the workers (see infra/overlays/)
+            - configMapRef: { name: storage }
+            - secretRef: { name: s3-credentials, optional: true }
           env:
-            - { name: S3_ENDPOINT, value: "http://seaweedfs:8333" }
             - { name: HOME, value: /tmp }
           resources:
             requests: { cpu: 500m, memory: 512Mi }

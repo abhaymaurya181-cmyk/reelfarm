@@ -45,7 +45,7 @@ async def lifespan(app: FastAPI):
     await engine.dispose()
 
 
-app = FastAPI(title="ReelFarm", version="0.6.0", lifespan=lifespan)
+app = FastAPI(title="ReelFarm", version="0.7.0", lifespan=lifespan)
 app.mount("/metrics", make_asgi_app())
 tracing.setup(app, engine)
 

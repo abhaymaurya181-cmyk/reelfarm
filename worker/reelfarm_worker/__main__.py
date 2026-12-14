@@ -16,21 +16,21 @@ from .render import render_and_upload
 
 
 def cmd_make_scene(a) -> None:
-    s3 = storage.client()
+    store = storage.client()
     key = f"{a.name}.blend"
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / key
         result = blender.make_scene(out, a.complexity, a.seed, a.frames, a.samples)
-        s3.upload_file(str(out), storage.SCENES_BUCKET, key)
+        store.upload(out, storage.SCENES_BUCKET, key, "application/octet-stream")
     event("scene_created", bucket=storage.SCENES_BUCKET, key=key, complexity=a.complexity,
           seed=a.seed, frames=a.frames, wall_seconds=result.wall_seconds)
 
 
 def cmd_render_frame(a) -> None:
-    s3 = storage.client()
+    store = storage.client()
     event("frame_started", job_id=a.job_id, frame=a.frame, scene=a.scene)
     with tempfile.TemporaryDirectory() as tmp:
-        record = render_and_upload(s3, a.job_id, a.scene, a.frame, Path(tmp), a.samples)
+        record = render_and_upload(store, a.job_id, a.scene, a.frame, Path(tmp), a.samples)
     event("frame_done", key=record["output_key"], **record)
 
 

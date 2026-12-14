@@ -18,6 +18,7 @@ spec:
     spec:
       restartPolicy: Never
       # Spot only: select spot nodes and accept their taint (same keys as GKE).
+      serviceAccountName: worker
       nodeSelector:
         cloud.google.com/gke-spot: "true"
       tolerations:
@@ -27,13 +28,13 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: worker
-          image: reelfarm-worker:0.1.0
+          image: reelfarm-worker:0.7.0
           imagePullPolicy: IfNotPresent
           args: [render-frame, --scene, demo-c3.blend, --frame, "1", --job-id, phase1-demo]
-          envFrom:
-            - secretRef: { name: s3-credentials }
+          envFrom:  # same storage settings as the workers (see infra/overlays/)
+            - configMapRef: { name: storage }
+            - secretRef: { name: s3-credentials, optional: true }
           env:
-            - { name: S3_ENDPOINT, value: "http://seaweedfs:8333" }
             - { name: HOME, value: /tmp }
             # Blender threads = CPU limit, so it doesn't fight the CFS quota.
             - name: BLENDER_THREADS

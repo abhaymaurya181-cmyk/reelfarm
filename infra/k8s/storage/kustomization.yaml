@@ -1,0 +1,6 @@
+# SeaweedFS (S3 API) for the local kind cluster only. GKE uses GCS.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - seaweedfs.yaml
+  - networkpolicy.yaml

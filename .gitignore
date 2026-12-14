@@ -11,3 +11,5 @@ node_modules/
 /output/
 next-env.d.ts
 *.tsbuildinfo
+terraform.tfvars
+.terraform.lock.hcl.bak

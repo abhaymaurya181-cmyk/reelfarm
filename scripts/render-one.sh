@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 NS=reelfarm
-IMAGE=reelfarm-worker:0.1.0
+IMAGE=reelfarm-worker:0.7.0
 
 echo "==> Building $IMAGE"
 docker build -t "$IMAGE" worker/
@@ -32,6 +32,8 @@ run_job() {  # run_job <name> <manifest>
   echo "Job $1 timed out after 10 minutes"; exit 1
 }
 
+# The jobs read the storage ConfigMap and the worker ServiceAccount from the kind overlay.
+kubectl apply -k infra/overlays/kind >/dev/null
 run_job make-scene infra/k8s/jobs/make-scene.yaml
 run_job render-frame infra/k8s/jobs/render-frame.yaml
 

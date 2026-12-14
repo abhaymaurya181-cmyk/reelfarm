@@ -1,4 +1,4 @@
-.PHONY: up down status render-one deploy submit-job watch chaos grafana dashboard cost ui api-types
+.PHONY: up down status render-one deploy submit-job watch chaos grafana dashboard cost ui api-types gke-bootstrap gke-up gke-down gke-delete gke-submit gke-ui gke-grafana gke-status
 
 up:      ## Create the kind cluster, storage, NATS, Postgres and KEDA
 	./scripts/cluster-up.sh
@@ -42,3 +42,31 @@ ui:          ## Phase 7: open the web UI on http://localhost:3001
 
 api-types:   ## Regenerate ui/openapi.json and the UI's TypeScript types from the API code
 	./scripts/gen-api-types.sh
+
+# ---- Phase 8: GKE (settings in .env; see docs/decisions/0010-gke.md) ----
+GKE_KUBECONFIG := $(HOME)/.kube/reelfarm-gke
+
+gke-bootstrap: ## Once: new GCP project + billing link + Terraform state bucket
+	./scripts/gcp-bootstrap.sh
+
+gke-up:      ## Terraform the cluster, install the platform, deploy CI-built images
+	./scripts/gke-up.sh
+
+gke-status:  ## Nodes (pools) and pods on GKE
+	KUBECONFIG=$(GKE_KUBECONFIG) kubectl get nodes -L reelfarm.io/pool,cloud.google.com/gke-spot
+	KUBECONFIG=$(GKE_KUBECONFIG) kubectl -n reelfarm get pods -o wide
+
+gke-submit:  ## A 12-frame job on GKE; spot nodes scale 0 -> N -> 0
+	KUBECONFIG=$(GKE_KUBECONFIG) ./scripts/submit-job.sh 12
+
+gke-ui:      ## Web UI from GKE on http://localhost:3001
+	KUBECONFIG=$(GKE_KUBECONFIG) kubectl -n reelfarm port-forward svc/ui 3001:3001
+
+gke-grafana: ## Grafana from GKE on http://localhost:3000
+	KUBECONFIG=$(GKE_KUBECONFIG) kubectl -n monitoring port-forward svc/monitoring-grafana 3000:80
+
+gke-down:    ## terraform destroy (cluster, registry, buckets, identities, budget)
+	./scripts/gke-down.sh
+
+gke-delete:  ## After gke-down: delete the whole GCP project (restorable for 30 days)
+	./scripts/gcp-delete-project.sh

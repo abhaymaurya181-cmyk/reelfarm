@@ -30,13 +30,14 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: worker
-          image: reelfarm-worker:0.6.0
+          image: reelfarm-worker:0.7.0
           args: [work]
           ports: [{ name: metrics, containerPort: 9000 }]
+          # Object storage: SeaweedFS + keys on kind, GCS + Workload Identity on GKE
           envFrom:
-            - secretRef: { name: s3-credentials }
+            - configMapRef: { name: storage }
+            - secretRef: { name: s3-credentials, optional: true }
           env:
-            - { name: S3_ENDPOINT, value: "http://seaweedfs:8333" }
             - { name: NATS_URL, value: "nats://nats:4222" }
             - { name: HOME, value: /tmp }
             - name: BLENDER_THREADS

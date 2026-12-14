@@ -53,10 +53,15 @@ def make_scene(out: Path, complexity: int, seed: int, frames: int, samples: int)
     ])
 
 
-def render_frame(scene: Path, out_dir: Path, frame: int) -> tuple[Path, RunResult]:
-    # Order matters on Blender's command line: output settings before -f.
+def render_frame(scene: Path, out_dir: Path, frame: int, samples: int | None = None) -> tuple[Path, RunResult]:
+    # Order matters on Blender's command line: the file loads first, then the
+    # Python override and output settings, and -f last.
+    overrides = []
+    if samples:
+        overrides = ["--python-expr", f"import bpy; bpy.context.scene.cycles.samples = {int(samples)}"]
     result = run([
         str(scene),
+        *overrides,
         "--render-output", str(out_dir / "frame_####"),
         "--render-format", "PNG",
         "--threads", str(threads()),

@@ -1,0 +1,15 @@
+# Only the S3 API (which checks keys) is reachable from other pods.
+# The filer (8888) and master (9333) have no auth, so they stay pod-local.
+# kubectl exec / port-forward are not affected (they don't use the pod network).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: seaweedfs-s3-only
+  namespace: reelfarm
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: seaweedfs }
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - { port: 8333, protocol: TCP }

@@ -27,9 +27,13 @@ COPY --from=blender /opt/blender /opt/blender
 ENV PATH=/opt/blender:$PATH
 RUN blender --version | head -1 && ! ldd /opt/blender/blender | grep "not found"
 
+RUN pip install --no-cache-dir --retries 10 --timeout 60 uv==0.13.15
+ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PROJECT_ENVIRONMENT=/app/.venv \
+    UV_HTTP_TIMEOUT=120 UV_HTTP_RETRIES=10
 WORKDIR /app
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev
+ENV PATH=/app/.venv/bin:$PATH
 COPY scenes/ scenes/
 COPY reelfarm_worker/ reelfarm_worker/
 

@@ -1,0 +1,24 @@
+# NATS with JetStream (chart nats 2.15.3). Single server for local dev.
+config:
+  jetstream:
+    enabled: true
+    fileStore:
+      pvc:
+        size: 2Gi
+  monitor:
+    enabled: true   # :8222, used by KEDA (Phase 3) and Prometheus (Phase 5)
+
+podTemplate:
+  merge:
+    spec:
+      nodeSelector:
+        reelfarm.io/pool: on-demand   # stateful: never on spot nodes
+
+container:
+  merge:
+    resources:
+      requests: { cpu: 100m, memory: 128Mi }
+      limits: { memory: 512Mi }
+
+natsBox:
+  enabled: false   # debug toolbox; not needed, saves an image pull

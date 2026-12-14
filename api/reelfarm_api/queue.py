@@ -1,0 +1,83 @@
+"""NATS JetStream: streams, publishing frames, and recording worker events.
+
+FRAMES  (work queue)  render.frames         one message per frame, each goes to one worker
+EVENTS  (limits, 7d)  render.events.<job>   started / done / failed, from workers
+"""
+
+import asyncio
+import json
+import logging
+
+import nats
+from nats.js import JetStreamContext
+from nats.js.api import (
+    AckPolicy, ConsumerConfig, RetentionPolicy, StorageType, StreamConfig,
+)
+from nats.js.errors import NotFoundError
+
+from .db import Session
+from .events import apply_event
+
+log = logging.getLogger("reelfarm.queue")
+
+FRAMES_STREAM, FRAMES_SUBJECT, WORKERS_CONSUMER = "FRAMES", "render.frames", "workers"
+EVENTS_STREAM, EVENTS_SUBJECTS, RECORDER_CONSUMER = "EVENTS", "render.events.>", "api-recorder"
+
+# A worker must ack (or say "in progress") within ACK_WAIT, or the frame is
+# redelivered to another worker. Workers heartbeat every 10 s while rendering.
+ACK_WAIT_SECONDS = 30
+MAX_DELIVER = 5
+
+
+async def ensure_streams(js: JetStreamContext) -> None:
+    """Create or update streams and consumers. Safe to run on every start."""
+    streams = [
+        StreamConfig(name=FRAMES_STREAM, subjects=[FRAMES_SUBJECT],
+                     retention=RetentionPolicy.WORK_QUEUE, storage=StorageType.FILE,
+                     duplicate_window=600),
+        StreamConfig(name=EVENTS_STREAM, subjects=[EVENTS_SUBJECTS],
+                     retention=RetentionPolicy.LIMITS, storage=StorageType.FILE,
+                     max_age=7 * 24 * 3600),
+    ]
+    for cfg in streams:
+        try:
+            await js.stream_info(cfg.name)
+            await js.update_stream(cfg)
+        except NotFoundError:
+            await js.add_stream(cfg)
+
+    await js.add_consumer(FRAMES_STREAM, ConsumerConfig(
+        durable_name=WORKERS_CONSUMER, ack_policy=AckPolicy.EXPLICIT,
+        ack_wait=ACK_WAIT_SECONDS, max_deliver=MAX_DELIVER, max_ack_pending=1000,
+    ))
+    await js.add_consumer(EVENTS_STREAM, ConsumerConfig(
+        durable_name=RECORDER_CONSUMER, ack_policy=AckPolicy.EXPLICIT, ack_wait=30,
+    ))
+
+
+async def publish_frames(js: JetStreamContext, job_id: str, scene_key: str,
+                         samples: int, frames: range) -> None:
+    for f in frames:
+        body = {"job_id": job_id, "frame": f, "scene_key": scene_key, "samples": samples}
+        # Msg-Id lets JetStream drop duplicates if we retry a publish.
+        await js.publish(FRAMES_SUBJECT, json.dumps(body).encode(),
+                         headers={"Nats-Msg-Id": f"{job_id}:{f}"})
+
+
+async def record_events(js: JetStreamContext, stop: asyncio.Event) -> None:
+    """Background loop: read worker events and apply them to Postgres."""
+    sub = await js.pull_subscribe(EVENTS_SUBJECTS, durable=RECORDER_CONSUMER, stream=EVENTS_STREAM)
+    while not stop.is_set():
+        try:
+            msgs = await sub.fetch(50, timeout=1)
+        except (TimeoutError, nats.errors.TimeoutError):
+            continue
+        for msg in msgs:
+            try:
+                ev = json.loads(msg.data)
+                async with Session.begin() as session:
+                    await apply_event(session, ev)
+                await msg.ack()  # ack only after the database commit
+            except Exception:
+                log.exception("could not apply event; it will be redelivered")
+                await msg.nak(delay=5)

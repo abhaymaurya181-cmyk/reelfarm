@@ -1,0 +1,22 @@
+# Postgres for ReelFarm, run by the CloudNativePG operator.
+# The operator creates the Secret "reelfarm-db-app" with a ready-made `uri`,
+# and the Service "reelfarm-db-rw" that always points at the primary.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: reelfarm-db
+  namespace: reelfarm
+spec:
+  instances: 1          # local dev; GKE can run 2 for failover
+  storage:
+    size: 2Gi
+  bootstrap:
+    initdb:
+      database: app
+      owner: app
+  affinity:
+    nodeSelector:
+      reelfarm.io/pool: on-demand
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 512Mi }

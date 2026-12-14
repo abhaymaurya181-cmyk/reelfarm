@@ -4,7 +4,7 @@
 |---|---|---|
 | 0 | Setup | ✅ done 2026-12-13 |
 | 1 | One frame | ✅ done 2026-12-13 |
-| 2 | Jobs and queue | ⚪ |
+| 2 | Jobs and queue | ✅ done 2026-12-14 |
 | 3 | Scale to zero | ⚪ |
 | 4 | Chaos | ⚪ |
 | 5 | Observability | ⚪ |
@@ -114,11 +114,90 @@ frame 1 on a spot node and saves `output/frame_0001.png` + `.json`.
 
 ### Known limits (fix later)
 - The SeaweedFS filer (port 8888) has no auth inside the cluster. The demo
-  script uses it to copy frames out. Phase 2+ will add a NetworkPolicy so only
-  S3 (with keys) is reachable from other pods.
+  script uses it to copy frames out. (Fixed in Phase 2: NetworkPolicy.)
 - Scene name, frame and job id are fixed in the Job manifest. Phase 2 replaces
   this with the API + queue.
 
 ### Next
 Phase 2: the Job API (FastAPI + Postgres) splits a job into frames and puts
 them on NATS JetStream. A fixed set of workers renders all of them.
+
+
+---
+
+## Phase 2: Jobs and queue (2026-12-14)
+
+### Built
+- ADR 0003: NATS JetStream, CloudNativePG, FastAPI + SQLAlchemy async + Alembic,
+  "only the API writes to Postgres", uv lockfiles.
+- **NATS JetStream** (Helm, 2 Gi disk, on-demand node). Two streams:
+  - `FRAMES` (`render.frames`): a work queue. One message per frame. Consumer
+    `workers`: ack wait 30 s, max 5 deliveries.
+  - `EVENTS` (`render.events.<job>`): workers report started / done / failed.
+    Kept 7 days.
+- **Postgres** via the CloudNativePG operator: one `Cluster` named
+  `reelfarm-db`. The operator makes the `reelfarm-db-app` Secret with a ready URI.
+- **API** (`api/`, image `reelfarm-api:0.1.0`): FastAPI.
+  - `POST /jobs` saves the job and its frames, then puts one message per frame
+    on `FRAMES` (with `Nats-Msg-Id`, so a re-send is not a duplicate).
+  - `GET /jobs`, `GET /jobs/{id}`: progress counts and per-frame details.
+  - A background task reads `EVENTS` and updates Postgres. It acks only after
+    the DB commit. A small pure state machine makes repeats harmless
+    ("done" is final).
+  - Alembic migrations run in an initContainer before the API starts.
+- **Workers** (`reelfarm-worker:0.2.0`): a Deployment of 3 pods on spot nodes,
+  `work` mode. Each pulls one frame, sends a heartbeat (`in_progress`) every
+  10 s, uploads the PNG + JSON record, publishes "done", and only then acks.
+  On an error it naks with a growing delay; on the 5th try it gives up.
+- **NetworkPolicy** `seaweedfs-s3-only`: other pods can reach SeaweedFS only on
+  the S3 port (8333, needs keys).
+- Both Python projects now use `uv` with lockfiles.
+- `scripts/deploy.sh` (build + load + apply) and `scripts/submit-job.sh`
+  (submit, watch progress, print a summary).
+
+### Demo
+```bash
+make up            # cluster, storage, NATS, Postgres
+make render-one    # once, creates the demo-c3 scene
+make deploy        # API + 3 workers
+make submit-job    # 20 frames
+```
+
+### Verified
+- **20-frame job: 20/20 done in 71 s.** Frames spread over both spot nodes
+  (worker3: 13, worker2: 7; worker3 runs 2 of the 3 pods). About 9.8 s per
+  frame, no retries.
+- **Worker killed mid-render** (9-frame job, pod force-deleted after 8 s):
+  9/9 done. The lost frame went back to the queue and finished on attempt 2.
+  No frame was lost and none was counted twice.
+- Migrations created `jobs` and `frames`; the API answers `/healthz` and `/readyz`.
+- Workers wait until the API creates the stream, then log `worker_ready`.
+- **NetworkPolicy works on kindnet:** from another pod, port 8333 answers;
+  ports 8888 (filer) and 9333 (master) time out.
+- API unit tests: 5 passed (event state machine).
+
+### Learned
+- **Ack late, not early.** The worker acks only after the upload and the
+  "done" event. If the pod dies before that, JetStream redelivers after the ack
+  wait. Like a Kubernetes Job's `backoffLimit`, but per frame.
+- **Heartbeats let ack wait stay short.** A 30 s ack wait would kill slow
+  frames, so the worker calls `in_progress()` every 10 s. A dead pod stops
+  sending them and its frame comes back within 30 s.
+- **One writer for the DB.** Workers only publish events; the API is the only
+  writer. Same idea as a Kubernetes controller: many reporters, one reconciler.
+- **Slow network hurts most.** Big pulls (265 MB Postgres image from ghcr) kept
+  failing inside kind with "connection reset". Fix: `docker pull` on the host
+  (retries per layer), then `kind load docker-image`. Stale half-done pulls in
+  containerd blocked new ones until containerd on that node was restarted.
+- `alembic` run as a command does not put the current folder on the import
+  path: `prepend_sys_path = .` in `alembic.ini` fixes it.
+
+### Known limits (fix later)
+- NATS has no auth inside the cluster yet.
+- No outbox: if the API crashes between saving a job and publishing all its
+  frames, some frames stay "queued" forever. Fine for now; noted in ADR 0003.
+- `submit-job` needs the scene to exist (`make render-one` creates it).
+- Workers are a fixed 3 pods that sit idle when the queue is empty.
+
+### Next
+Phase 3: KEDA scales workers on queue length, from zero to N and back to zero.

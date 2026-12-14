@@ -1,4 +1,4 @@
-.PHONY: up down status render-one
+.PHONY: up down status render-one deploy submit-job
 
 up:      ## Create the kind cluster and storage
 	./scripts/cluster-up.sh
@@ -12,3 +12,9 @@ status:  ## Show nodes (with pool labels) and pods
 
 render-one:  ## Phase 1 demo: build worker, make a scene, render one frame on a spot node
 	./scripts/render-one.sh
+
+deploy:      ## Build + deploy the API and workers
+	./scripts/deploy.sh
+
+submit-job:  ## Phase 2 demo: submit a 20-frame job and watch it finish
+	./scripts/submit-job.sh 20

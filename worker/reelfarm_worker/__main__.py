@@ -2,17 +2,17 @@
 
   python -m reelfarm_worker make-scene   --name demo-c3 --complexity 3
   python -m reelfarm_worker render-frame --scene demo-c3.blend --frame 1 --job-id demo
+  python -m reelfarm_worker work         # queue consumer (the normal mode)
 """
 
 import argparse
-import json
-import os
 import sys
 import tempfile
 from pathlib import Path
 
 from . import blender, storage
-from .log import event, now
+from .log import event
+from .render import render_and_upload
 
 
 def cmd_make_scene(a) -> None:
@@ -28,32 +28,17 @@ def cmd_make_scene(a) -> None:
 
 def cmd_render_frame(a) -> None:
     s3 = storage.client()
-    prefix = f"jobs/{a.job_id}"
-    started = now()
     event("frame_started", job_id=a.job_id, frame=a.frame, scene=a.scene)
     with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        scene = tmp / "scene.blend"
-        s3.download_file(storage.SCENES_BUCKET, a.scene, str(scene))
-        png, result = blender.render_frame(scene, tmp, a.frame)
-        record = {
-            "job_id": a.job_id,
-            "frame": a.frame,
-            "scene": a.scene,
-            "node": os.environ.get("NODE_NAME", "unknown"),
-            "pod": os.environ.get("POD_NAME", "unknown"),
-            "threads": blender.threads(),
-            "blender": blender.version(),
-            "wall_seconds": result.wall_seconds,
-            "cpu_seconds": result.cpu_seconds,
-            "started_at": started,
-            "finished_at": now(),
-        }
-        s3.upload_file(str(png), storage.FRAMES_BUCKET, f"{prefix}/{png.name}",
-                       ExtraArgs={"ContentType": "image/png"})
-        s3.put_object(Bucket=storage.FRAMES_BUCKET, Key=f"{prefix}/{png.stem}.json",
-                      Body=json.dumps(record, indent=2).encode(), ContentType="application/json")
-    event("frame_done", key=f"{storage.FRAMES_BUCKET}/{prefix}/{png.name}", **record)
+        record = render_and_upload(s3, a.job_id, a.scene, a.frame, Path(tmp), a.samples)
+    event("frame_done", key=record["output_key"], **record)
+
+
+def cmd_work(a) -> None:
+    import asyncio
+
+    from .queue_worker import run
+    asyncio.run(run())
 
 
 def main() -> int:
@@ -72,7 +57,11 @@ def main() -> int:
     r.add_argument("--scene", required=True, help="object key in the scenes bucket")
     r.add_argument("--frame", type=int, required=True)
     r.add_argument("--job-id", required=True)
+    r.add_argument("--samples", type=int)
     r.set_defaults(fn=cmd_render_frame)
+
+    w = sub.add_parser("work", help="pull frames from the queue and render them, forever")
+    w.set_defaults(fn=cmd_work)
 
     a = p.parse_args()
     try:

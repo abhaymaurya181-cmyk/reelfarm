@@ -1,0 +1,151 @@
+"""ReelFarm job API.
+
+POST /jobs        submit a render job (scene + frame range + samples)
+GET  /jobs        list jobs with progress
+GET  /jobs/{id}   one job with every frame
+"""
+
+import asyncio
+import logging
+import uuid
+from contextlib import asynccontextmanager
+from datetime import datetime
+
+import nats
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel, Field, model_validator
+from sqlalchemy import func, select, text
+
+from . import queue
+from .config import settings
+from .db import Session, engine
+from .models import Frame, Job
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    nc = await nats.connect(settings.nats_url, name="reelfarm-api", max_reconnect_attempts=-1)
+    js = nc.jetstream()
+    await queue.ensure_streams(js)
+    stop = asyncio.Event()
+    recorder = asyncio.create_task(queue.record_events(js, stop))
+    app.state.nc, app.state.js = nc, js
+    yield
+    stop.set()
+    await recorder
+    await nc.drain()
+    await engine.dispose()
+
+
+app = FastAPI(title="ReelFarm", version="0.1.0", lifespan=lifespan)
+
+
+class JobIn(BaseModel):
+    scene: str = Field(examples=["demo-c3.blend"], description="key in the scenes bucket")
+    frame_start: int = Field(1, ge=1)
+    frame_end: int = Field(ge=1)
+    samples: int = Field(16, ge=1, le=4096)
+
+    @model_validator(mode="after")
+    def check_range(self):
+        if self.frame_end < self.frame_start:
+            raise ValueError("frame_end must be >= frame_start")
+        if self.frame_end - self.frame_start + 1 > settings.max_frames_per_job:
+            raise ValueError(f"at most {settings.max_frames_per_job} frames per job")
+        return self
+
+
+class FrameOut(BaseModel):
+    frame: int
+    status: str
+    attempts: int
+    node: str | None
+    wall_seconds: float | None
+    cpu_seconds: float | None
+    output_key: str | None
+    error: str | None
+
+
+class JobOut(BaseModel):
+    id: uuid.UUID
+    scene: str
+    frame_start: int
+    frame_end: int
+    samples: int
+    status: str
+    progress: dict[str, int]
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+    frames: list[FrameOut] | None = None
+
+
+async def progress_for(session, job_ids) -> dict:
+    rows = await session.execute(
+        select(Frame.job_id, Frame.status, func.count())
+        .where(Frame.job_id.in_(job_ids)).group_by(Frame.job_id, Frame.status)
+    )
+    out: dict = {}
+    for job_id, status, n in rows.all():
+        out.setdefault(job_id, {"queued": 0, "rendering": 0, "done": 0, "failed": 0})[status] = n
+    return out
+
+
+def to_out(job: Job, progress: dict, frames=None) -> JobOut:
+    return JobOut(
+        id=job.id, scene=job.scene_key, frame_start=job.frame_start, frame_end=job.frame_end,
+        samples=job.samples, status=job.status,
+        progress={**progress, "total": job.frame_end - job.frame_start + 1},
+        created_at=job.created_at, started_at=job.started_at, finished_at=job.finished_at,
+        frames=[FrameOut.model_validate(f, from_attributes=True) for f in frames] if frames is not None else None,
+    )
+
+
+@app.post("/jobs", status_code=201, response_model=JobOut)
+async def create_job(body: JobIn) -> JobOut:
+    frames = range(body.frame_start, body.frame_end + 1)
+    async with Session.begin() as session:
+        job = Job(scene_key=body.scene, frame_start=body.frame_start,
+                  frame_end=body.frame_end, samples=body.samples)
+        session.add(job)
+        await session.flush()
+        session.add_all(Frame(job_id=job.id, frame=f) for f in frames)
+    # Rows are committed first, then frames are queued. If publishing fails here
+    # the job stays "queued" (an outbox table would close this gap; see progress.md).
+    await queue.publish_frames(app.state.js, str(job.id), job.scene_key, job.samples, frames)
+    return to_out(job, {"queued": len(frames), "rendering": 0, "done": 0, "failed": 0})
+
+
+@app.get("/jobs", response_model=list[JobOut])
+async def list_jobs(limit: int = 20) -> list[JobOut]:
+    async with Session() as session:
+        jobs = (await session.scalars(select(Job).order_by(Job.created_at.desc()).limit(limit))).all()
+        prog = await progress_for(session, [j.id for j in jobs])
+    return [to_out(j, prog.get(j.id, {})) for j in jobs]
+
+
+@app.get("/jobs/{job_id}", response_model=JobOut)
+async def get_job(job_id: uuid.UUID) -> JobOut:
+    async with Session() as session:
+        job = await session.get(Job, job_id)
+        if job is None:
+            raise HTTPException(404, "job not found")
+        frames = (await session.scalars(select(Frame).where(Frame.job_id == job_id).order_by(Frame.frame))).all()
+        prog = await progress_for(session, [job_id])
+    return to_out(job, prog.get(job_id, {}), frames)
+
+
+@app.get("/healthz")
+async def healthz() -> dict:
+    return {"ok": True}
+
+
+@app.get("/readyz")
+async def readyz() -> dict:
+    async with Session() as session:
+        await session.execute(text("select 1"))
+    if not app.state.nc.is_connected:
+        raise HTTPException(503, "nats not connected")
+    return {"ok": True}

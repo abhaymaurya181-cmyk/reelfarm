@@ -1,0 +1,6 @@
+# CloudNativePG operator (chart cloudnative-pg 0.30.0, operator 1.31.0).
+nodeSelector:
+  reelfarm.io/pool: on-demand
+resources:
+  requests: { cpu: 50m, memory: 128Mi }
+  limits: { memory: 256Mi }

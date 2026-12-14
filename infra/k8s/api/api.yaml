@@ -1,0 +1,56 @@
+# Job API. An init container runs database migrations before the API starts.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  namespace: reelfarm
+  labels: { app.kubernetes.io/name: api, app.kubernetes.io/part-of: reelfarm }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: api }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: api, app.kubernetes.io/part-of: reelfarm }
+    spec:
+      nodeSelector:
+        reelfarm.io/pool: on-demand
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      initContainers:
+        - name: migrate
+          image: reelfarm-api:0.1.0
+          command: [alembic, upgrade, head]
+          env: &env
+            - name: DATABASE_URL
+              valueFrom: { secretKeyRef: { name: reelfarm-db-app, key: uri } }
+            - { name: NATS_URL, value: "nats://nats:4222" }
+          securityContext: &sc
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+      containers:
+        - name: api
+          image: reelfarm-api:0.1.0
+          ports: [{ name: http, containerPort: 8000 }]
+          env: *env
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { memory: 512Mi }
+          securityContext: *sc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+  namespace: reelfarm
+spec:
+  selector: { app.kubernetes.io/name: api }
+  ports: [{ name: http, port: 8000, targetPort: http }]

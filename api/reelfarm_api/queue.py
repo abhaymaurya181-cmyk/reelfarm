@@ -16,7 +16,9 @@ from nats.js.api import (
 )
 from nats.js.errors import NotFoundError
 
-from . import metrics
+from opentelemetry.trace import SpanKind
+
+from . import metrics, tracing
 from .db import Session
 from .events import apply_event, parse_ts
 
@@ -61,9 +63,16 @@ async def publish_frames(js: JetStreamContext, job_id: str, scene_key: str,
                          samples: int, frames: range) -> None:
     for f in frames:
         body = {"job_id": job_id, "frame": f, "scene_key": scene_key, "samples": samples}
-        # Msg-Id lets JetStream drop duplicates if we retry a publish.
-        await js.publish(FRAMES_SUBJECT, json.dumps(body).encode(),
-                         headers={"Nats-Msg-Id": f"{job_id}:{f}"})
+        # One span per frame: the worker's spans for this frame hang under it.
+        with tracing.tracer.start_as_current_span(
+            "nats.publish", kind=SpanKind.PRODUCER,
+            attributes={"messaging.system": "nats", "messaging.destination.name": FRAMES_SUBJECT,
+                        "job.id": job_id, "frame": f},
+        ):
+            # Msg-Id lets JetStream drop duplicates if we retry a publish;
+            # traceparent carries this span to the worker.
+            headers = tracing.inject({"Nats-Msg-Id": f"{job_id}:{f}"})
+            await js.publish(FRAMES_SUBJECT, json.dumps(body).encode(), headers=headers)
         metrics.FRAMES.inc()
 
 
@@ -78,8 +87,13 @@ async def record_events(js: JetStreamContext, stop: asyncio.Event) -> None:
         for msg in msgs:
             try:
                 ev = json.loads(msg.data)
-                async with Session.begin() as session:
-                    news = await apply_event(session, ev)
+                with tracing.tracer.start_as_current_span(
+                    "event.record", context=tracing.extract(msg.headers), kind=SpanKind.CONSUMER,
+                    attributes={"event.type": ev.get("type", ""), "frame": ev.get("frame", 0),
+                                "attempt": ev.get("attempt", 0)},
+                ):
+                    async with Session.begin() as session:
+                        news = await apply_event(session, ev)
                 await msg.ack()  # ack only after the database commit
                 # Metrics only after the commit, so a retried event is not counted twice.
                 metrics.EVENTS.labels(ev["type"]).inc()

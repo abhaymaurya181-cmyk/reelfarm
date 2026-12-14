@@ -37,6 +37,7 @@ data:
          "expr": "max(nats_consumer_num_pending{stream_name=\"FRAMES\", consumer_name=\"workers\"})",
          "legendFormat": "",
          "refId": "A",
+         "exemplar": false,
          "datasource": {
           "type": "prometheus",
           "uid": "prometheus"
@@ -88,6 +89,7 @@ data:
          "expr": "max(nats_consumer_num_ack_pending{stream_name=\"FRAMES\", consumer_name=\"workers\"})",
          "legendFormat": "",
          "refId": "A",
+         "exemplar": false,
          "datasource": {
           "type": "prometheus",
           "uid": "prometheus"
@@ -139,6 +141,7 @@ data:
          "expr": "max(kube_deployment_status_replicas_ready{namespace=\"reelfarm\", deployment=\"worker\"}) or vector(0)",
          "legendFormat": "",
          "refId": "A",
+         "exemplar": false,
          "datasource": {
           "type": "prometheus",
           "uid": "prometheus"
@@ -190,6 +193,7 @@ data:
          "expr": "sum(increase(reelfarm_events_recorded_total{type=\"done\"}[1h]))",
          "legendFormat": "",
          "refId": "A",
+         "exemplar": false,
          "datasource": {
           "type": "prometheus",
           "uid": "prometheus"
@@ -241,6 +245,7 @@ data:
          "expr": "sum(increase(reelfarm_frame_retries_total[1h]))",
          "legendFormat": "",
          "refId": "A",
+         "exemplar": false,
          "datasource": {
           "type": "prometheus",
           "uid": "prometheus"
@@ -292,6 +297,7 @@ data:
          "expr": "sum(increase(reelfarm_wasted_render_seconds_total[1h]))",
          "legendFormat": "",
          "refId": "A",
+         "exemplar": false,
          "datasource": {
           "type": "prometheus",
           "uid": "prometheus"
@@ -343,6 +349,7 @@ data:
          "expr": "max(nats_consumer_num_pending{stream_name=\"FRAMES\", consumer_name=\"workers\"})",
          "legendFormat": "waiting",
          "refId": "waiting",
+         "exemplar": false,
          "datasource": {
           "type": "prometheus",
           "uid": "prometheus"
@@ -353,6 +360,7 @@ data:
          "expr": "max(nats_consumer_num_ack_pending{stream_name=\"FRAMES\", consumer_name=\"workers\"})",
          "legendFormat": "rendering",
          "refId": "rendering",
+         "exemplar": false,
          "datasource": {
           "type": "prometheus",
           "uid": "prometheus"
@@ -400,6 +408,7 @@ data:
          "expr": "max(kube_deployment_spec_replicas{namespace=\"reelfarm\", deployment=\"worker\"})",
          "legendFormat": "wanted (KEDA)",
          "refId": "wanted (KEDA)",
+         "exemplar": false,
          "datasource": {
           "type": "prometheus",
           "uid": "prometheus"
@@ -410,6 +419,7 @@ data:
          "expr": "max(kube_deployment_status_replicas_ready{namespace=\"reelfarm\", deployment=\"worker\"})",
          "legendFormat": "ready",
          "refId": "ready",
+         "exemplar": false,
          "datasource": {
           "type": "prometheus",
           "uid": "prometheus"
@@ -420,6 +430,7 @@ data:
          "expr": "sum(reelfarm_worker_busy)",
          "legendFormat": "busy",
          "refId": "busy",
+         "exemplar": false,
          "datasource": {
           "type": "prometheus",
           "uid": "prometheus"
@@ -430,6 +441,7 @@ data:
          "expr": "clamp_min((max(kube_deployment_status_replicas_ready{namespace=\"reelfarm\", deployment=\"worker\"})) - (sum(reelfarm_worker_busy)), 0)",
          "legendFormat": "idle",
          "refId": "idle",
+         "exemplar": false,
          "datasource": {
           "type": "prometheus",
           "uid": "prometheus"
@@ -477,6 +489,7 @@ data:
          "expr": "sum by (node) (rate(reelfarm_worker_frames_total{status=\"done\"}[1m])) * 60",
          "legendFormat": "{{node}}",
          "refId": "{{node}}",
+         "exemplar": false,
          "datasource": {
           "type": "prometheus",
           "uid": "prometheus"
@@ -512,7 +525,7 @@ data:
       {
        "type": "timeseries",
        "title": "Render time per frame",
-       "description": "Render + upload. Grows when workers share CPU.",
+       "description": "Render + upload. Grows when workers share CPU. Dots are exemplars: click one to open that frame's trace.",
        "gridPos": {
         "x": 12,
         "y": 12,
@@ -524,6 +537,7 @@ data:
          "expr": "histogram_quantile(0.5, sum by (le) (rate(reelfarm_worker_render_seconds_bucket[2m])))",
          "legendFormat": "p50",
          "refId": "p50",
+         "exemplar": false,
          "datasource": {
           "type": "prometheus",
           "uid": "prometheus"
@@ -534,6 +548,7 @@ data:
          "expr": "histogram_quantile(0.95, sum by (le) (rate(reelfarm_worker_render_seconds_bucket[2m])))",
          "legendFormat": "p95",
          "refId": "p95",
+         "exemplar": true,
          "datasource": {
           "type": "prometheus",
           "uid": "prometheus"
@@ -581,6 +596,7 @@ data:
          "expr": "sum(rate(container_cpu_usage_seconds_total{namespace=\"reelfarm\", container=\"worker\"}[1m]))",
          "legendFormat": "used",
          "refId": "used",
+         "exemplar": false,
          "datasource": {
           "type": "prometheus",
           "uid": "prometheus"
@@ -591,6 +607,7 @@ data:
          "expr": "sum(kube_pod_container_resource_requests{namespace=\"reelfarm\", container=\"worker\", resource=\"cpu\"})",
          "legendFormat": "requested",
          "refId": "requested",
+         "exemplar": false,
          "datasource": {
           "type": "prometheus",
           "uid": "prometheus"
@@ -638,6 +655,7 @@ data:
          "expr": "sum(rate(reelfarm_frame_retries_total[1m])) * 60",
          "legendFormat": "retries / min",
          "refId": "retries / min",
+         "exemplar": false,
          "datasource": {
           "type": "prometheus",
           "uid": "prometheus"
@@ -648,6 +666,7 @@ data:
          "expr": "(sum(rate(reelfarm_worker_frames_total{status=\"failed\"}[1m])) * 60) or vector(0)",
          "legendFormat": "failed attempts / min",
          "refId": "failed attempts / min",
+         "exemplar": false,
          "datasource": {
           "type": "prometheus",
           "uid": "prometheus"
@@ -658,6 +677,7 @@ data:
          "expr": "sum(rate(reelfarm_wasted_render_seconds_total[1m])) * 60",
          "legendFormat": "wasted render s / min",
          "refId": "wasted render s / min",
+         "exemplar": false,
          "datasource": {
           "type": "prometheus",
           "uid": "prometheus"
@@ -705,6 +725,7 @@ data:
          "expr": "histogram_quantile(0.95, sum by (le) (rate(reelfarm_event_lag_seconds_bucket[2m])))",
          "legendFormat": "p95",
          "refId": "p95",
+         "exemplar": false,
          "datasource": {
           "type": "prometheus",
           "uid": "prometheus"
@@ -752,6 +773,7 @@ data:
          "expr": "sum(increase(reelfarm_jobs_submitted_total[5m]))",
          "legendFormat": "jobs / 5 min",
          "refId": "jobs / 5 min",
+         "exemplar": false,
          "datasource": {
           "type": "prometheus",
           "uid": "prometheus"
@@ -762,6 +784,7 @@ data:
          "expr": "sum(increase(reelfarm_frames_submitted_total[5m]))",
          "legendFormat": "frames / 5 min",
          "refId": "frames / 5 min",
+         "exemplar": false,
          "datasource": {
           "type": "prometheus",
           "uid": "prometheus"
@@ -793,6 +816,34 @@ data:
         }
        },
        "id": 14
+      },
+      {
+       "type": "table",
+       "title": "Recent jobs (traces)",
+       "description": "One trace per job: POST /jobs -> a branch per frame -> worker -> database. Click a trace ID.",
+       "gridPos": {
+        "x": 0,
+        "y": 36,
+        "w": 24,
+        "h": 8
+       },
+       "datasource": {
+        "type": "tempo",
+        "uid": "tempo"
+       },
+       "targets": [
+        {
+         "refId": "A",
+         "datasource": {
+          "type": "tempo",
+          "uid": "tempo"
+         },
+         "queryType": "traceql",
+         "query": "{resource.service.name=\"reelfarm-api\" && name=\"POST /jobs\"}",
+         "limit": 20
+        }
+       ],
+       "id": 15
       }
      ]
     }

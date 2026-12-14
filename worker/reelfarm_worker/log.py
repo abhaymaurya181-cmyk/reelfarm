@@ -10,4 +10,7 @@ def now() -> str:
 
 
 def event(name: str, **fields) -> None:
-    print(json.dumps({"ts": now(), "event": name, **fields}), file=sys.stdout, flush=True)
+    from .tracing import trace_id  # late import: tracing imports nothing from here
+    tid = trace_id()
+    extra = {"trace_id": tid} if tid else {}
+    print(json.dumps({"ts": now(), "event": name, **fields, **extra}), file=sys.stdout, flush=True)

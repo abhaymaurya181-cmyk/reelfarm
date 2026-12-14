@@ -8,7 +8,7 @@
 | 3 | Scale to zero | ✅ done 2026-12-14 |
 | 4 | Chaos | ✅ done 2026-12-14 |
 | 5 | Observability (metrics) | ✅ done 2026-12-14 |
-| 5b | Traces | ⚪ |
+| 5b | Traces | ✅ done 2026-12-14 |
 | 6 | Cost and carbon | ⚪ |
 | 7 | Dashboard | ⚪ |
 | 8 | GKE | ⚪ |
@@ -418,3 +418,75 @@ scenario 1. All have data:
 ### Next
 Phase 5b: OpenTelemetry traces. One trace per frame: `POST /jobs` → NATS
 (trace context in message headers) → worker render + upload → event → DB.
+
+
+---
+
+## Phase 5b: Traces (2026-12-14)
+
+### Built
+- ADR 0007: Tempo, SDK → OTel Collector → Tempo, own NATS propagation, one
+  trace per job.
+- **Tempo** 3.1.2 (chart `grafana-community/tempo` 3.2.2; the `grafana/tempo`
+  chart is deprecated): single binary, 24 h, 5 Gi, OTLP only.
+- **OTel Collector** 0.166.0 (`opentelemetry-collector-k8s`): OTLP/HTTP in,
+  `k8s_attributes` + batch, OTLP/gRPC out to Tempo.
+- **API** (`reelfarm-api:0.4.0`): FastAPI + SQLAlchemy instrumentation;
+  `nats.publish` span per frame that injects `traceparent` into the NATS
+  headers; `event.record` span that extracts it from worker events.
+- **Worker** (`reelfarm-worker:0.5.0`): spans `queue.wait` (from the stream
+  timestamp), `frame.started` (flushed at once), `frame.render` → `scene.fetch`,
+  `blender.render`, `s3.upload`, plus botocore S3 spans. Events carry the
+  trace context back to the API. JSON logs include `trace_id`. The render-time
+  histogram records the `trace_id` as an exemplar.
+- **Grafana:** Tempo datasource; Prometheus exemplars link `trace_id` to
+  Tempo; Prometheus runs with `exemplar-storage`. Dashboard: exemplar dots on
+  render time, and a "Recent jobs (traces)" table.
+
+### Demo
+```bash
+make grafana            # http://localhost:3000
+make submit-job         # then: dashboard → "Recent jobs (traces)" → click a trace
+./scripts/chaos.sh 1    # the killed attempt shows as frame.started with no render
+```
+
+### Verified
+- **One trace per job.** A 6-frame job: 153 spans over `reelfarm-api` and
+  `reelfarm-worker`. Per frame: `nats.publish` → `queue.wait` (3–5 s) →
+  `frame.started` → `frame.render` (~9 s: Blender 8.9 s, upload 0.04 s), each
+  `event.record` with its SQL under the worker span that sent it.
+- **Retries are visible.** Chaos SIGKILL (12 frames, PASS): frame 1 shows
+  attempt 1 `frame.started` with no `frame.render`, then attempt 2 started and
+  rendered.
+- **S3 spans complete:** `GetObject` per scene download, 2 `PutObject` per frame.
+- **Exemplars:** 14 stored in Prometheus, each with a `trace_id` that opens in
+  Tempo; Grafana's Prometheus datasource links them; Tempo datasource healthy.
+
+### Learned
+- **Context crosses a queue only if you carry it.** There is no OTel library
+  for nats-py; `inject()` on publish and `extract()` on consume is all it takes:
+  the same W3C `traceparent` as HTTP, just in NATS headers.
+- **A killed process never sends its open span.** Spans are exported when they
+  end. So the worker sends a short `frame.started` span and flushes before
+  rendering: a crash leaves "started, never rendered" in the trace.
+- **Thread pools lose context.** `asyncio.to_thread` copies contextvars, so
+  render spans stay in the trace. boto3's transfer thread pool does not, so the
+  PNG upload and scene download first showed up as separate traces. Fixed with
+  `TransferConfig(use_threads=False)` (files are ~1 MB).
+- **Exemplars only travel in OpenMetrics format.** Prometheus asks for it by
+  default; the classic text format drops them.
+- **Collector component names changed** (`otlp` exporter → `otlp_grpc`,
+  `k8sattributes` → `k8s_attributes`). The chart translates old names; our
+  values use the new ones.
+
+### Known limits (fix later)
+- 100% sampling. On GKE: parent-based ratio sampling (Phase 8).
+- Many small SQL spans (~25 per frame). Fine locally; a span filter in the
+  Collector would trim them.
+- No logs pipeline yet: `trace_id` is in the worker logs, but they stay in
+  `kubectl logs` (Loki would link logs ↔ traces).
+
+### Next
+Phase 6: cost and carbon per frame. Price requested cores × wall time at GKE
+spot rates, plus idle time and wasted re-renders; CO2 from CPU-seconds and grid
+intensity.

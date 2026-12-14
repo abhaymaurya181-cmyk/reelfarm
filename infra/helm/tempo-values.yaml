@@ -1,0 +1,19 @@
+# Grafana Tempo (chart grafana-community/tempo 3.2.2, Tempo 3.1.2).
+# Single binary, local disk, 24 h of traces. Receives OTLP from the Collector.
+tempo:
+  reportingEnabled: false   # no usage stats to Grafana Labs
+  retention: 24h
+  receivers:                # only OTLP; the chart default also opens Jaeger ports
+    otlp:
+      protocols:
+        grpc: { endpoint: "0.0.0.0:4317" }
+        http: { endpoint: "0.0.0.0:4318" }
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 512Mi }
+persistence:
+  enabled: true
+  size: 5Gi
+nodeSelector: { reelfarm.io/pool: on-demand }
+serviceMonitor:
+  enabled: true             # Tempo's own metrics into Prometheus

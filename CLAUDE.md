@@ -40,7 +40,7 @@ real production engineering, not a tutorial.
 | State | Postgres (CloudNativePG operator) |
 | Object storage | S3 API: SeaweedFS locally, GCS on GKE |
 | Renderer | Blender (CLI, CPU) |
-| Observability | kube-prometheus-stack (Prometheus, Grafana), OpenTelemetry (Phase 5b) |
+| Observability | kube-prometheus-stack (Prometheus, Grafana); OpenTelemetry → Collector → Tempo for traces |
 | Cost / carbon | Own per-frame calculation, cross-checked with OpenCost |
 | UI | Next.js + TypeScript |
 | Cloud + IaC | GKE Standard with a spot node pool (min 0), Terraform |
@@ -63,6 +63,8 @@ real production engineering, not a tutorial.
 - Workers must handle SIGTERM: finish the current frame, ack, exit (within 25 s).
 - Metrics: no unbounded label values (no job IDs). Edit the dashboard in
   `gen_dashboard.py`, never in the Grafana UI.
+- Traces: anything that publishes to NATS must `inject()` the trace context into
+  the headers; anything that consumes must `extract()` it.
 - Every delivery of a frame is an `attempts` row; "done" is final. Results must
   be idempotent (fixed output key per frame).
 
@@ -88,6 +90,7 @@ api/            job API: FastAPI, SQLAlchemy, Alembic migrations, event recorder
 worker/         render worker image: Blender + Python wrapper, queue worker, scene generator
 infra/helm/     Helm values for NATS, CloudNativePG, KEDA and kube-prometheus-stack
 infra/k8s/monitoring/  ServiceMonitor/PodMonitor + dashboard as code (gen_dashboard.py)
+                (Helm values for Tempo and the OTel Collector are in infra/helm/)
 infra/kind/     kind cluster config
 infra/k8s/      Kubernetes manifests, one folder per component
 scripts/        cluster and demo scripts

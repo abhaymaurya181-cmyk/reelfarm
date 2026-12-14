@@ -2,7 +2,7 @@
 
 A cloud-native render farm on Kubernetes with per-frame cost and carbon tracking.
 
-**Status:** Phase 5 (Prometheus + Grafana dashboard) done; Phase 5b (OpenTelemetry traces) next. See [docs/plan.md](docs/plan.md) and [docs/progress.md](docs/progress.md).
+**Status:** Phase 5b (OpenTelemetry traces in Tempo, one trace per job) done; Phase 6 (cost and carbon per frame) next. See [docs/plan.md](docs/plan.md) and [docs/progress.md](docs/progress.md).
 
 ## Run locally
 

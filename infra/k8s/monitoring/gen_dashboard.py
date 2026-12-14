@@ -13,8 +13,8 @@ NS = 'namespace="reelfarm"'
 CONSUMER = 'stream_name="FRAMES", consumer_name="workers"'
 
 
-def q(expr: str, legend: str = "", instant: bool = False) -> dict:
-    return {"expr": expr, "legendFormat": legend, "refId": legend or "A",
+def q(expr: str, legend: str = "", instant: bool = False, exemplar: bool = False) -> dict:
+    return {"expr": expr, "legendFormat": legend, "refId": legend or "A", "exemplar": exemplar,
             "datasource": {"type": "prometheus", "uid": "prometheus"}, "instant": instant}
 
 
@@ -66,8 +66,10 @@ panels = [
        desc="Finished frames per minute from worker metrics"),
     ts("Render time per frame", [
         q("histogram_quantile(0.5, sum by (le) (rate(reelfarm_worker_render_seconds_bucket[2m])))", "p50"),
-        q("histogram_quantile(0.95, sum by (le) (rate(reelfarm_worker_render_seconds_bucket[2m])))", "p95"),
-    ], 12, 12, unit="s", desc="Render + upload. Grows when workers share CPU."),
+        q("histogram_quantile(0.95, sum by (le) (rate(reelfarm_worker_render_seconds_bucket[2m])))", "p95",
+          exemplar=True),
+    ], 12, 12, unit="s", desc="Render + upload. Grows when workers share CPU. "
+                              "Dots are exemplars: click one to open that frame's trace."),
 
     ts("Worker CPU: used vs requested", [
         q(f'sum(rate(container_cpu_usage_seconds_total{{{NS}, container="worker"}}[1m]))', "used"),
@@ -87,6 +89,15 @@ panels = [
         q("sum(increase(reelfarm_frames_submitted_total[5m]))", "frames / 5 min"),
     ], 12, 28),
 ]
+
+panels.append({
+    "type": "table", "title": "Recent jobs (traces)",
+    "description": "One trace per job: POST /jobs -> a branch per frame -> worker -> database. Click a trace ID.",
+    "gridPos": {"x": 0, "y": 36, "w": 24, "h": 8},
+    "datasource": {"type": "tempo", "uid": "tempo"},
+    "targets": [{"refId": "A", "datasource": {"type": "tempo", "uid": "tempo"}, "queryType": "traceql",
+                 "query": '{resource.service.name="reelfarm-api" && name="POST /jobs"}', "limit": 20}],
+})
 
 for i, p in enumerate(panels, start=1):
     p["id"] = i

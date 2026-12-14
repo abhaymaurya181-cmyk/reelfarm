@@ -29,7 +29,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: worker
-          image: reelfarm-worker:0.4.0
+          image: reelfarm-worker:0.5.0
           args: [work]
           ports: [{ name: metrics, containerPort: 9000 }]
           envFrom:
@@ -45,6 +45,8 @@ spec:
               valueFrom: { fieldRef: { fieldPath: spec.nodeName } }
             - name: POD_NAME
               valueFrom: { fieldRef: { fieldPath: metadata.name } }
+            - { name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://otel-collector.monitoring.svc.cluster.local:4318" }
+            - { name: OTEL_SERVICE_NAME, value: reelfarm-worker }
           resources:
             requests: { cpu: "2", memory: 1Gi }
             limits: { cpu: "2", memory: 2Gi }

@@ -20,19 +20,22 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       initContainers:
         - name: migrate
-          image: reelfarm-api:0.3.0
+          image: reelfarm-api:0.4.0
           command: [alembic, upgrade, head]
           env: &env
             - name: DATABASE_URL
               valueFrom: { secretKeyRef: { name: reelfarm-db-app, key: uri } }
             - { name: NATS_URL, value: "nats://nats:4222" }
+            # Traces (Phase 5b): OTLP/HTTP to the Collector, which forwards to Tempo
+            - { name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://otel-collector.monitoring.svc.cluster.local:4318" }
+            - { name: OTEL_SERVICE_NAME, value: reelfarm-api }
           securityContext: &sc
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities: { drop: [ALL] }
       containers:
         - name: api
-          image: reelfarm-api:0.3.0
+          image: reelfarm-api:0.4.0
           ports: [{ name: http, containerPort: 8000 }]
           env: *env
           readinessProbe:

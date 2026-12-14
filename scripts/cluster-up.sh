@@ -66,6 +66,13 @@ kubectl -n monitoring create secret generic grafana-admin \
   --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 helm upgrade --install monitoring prometheus-community/kube-prometheus-stack --version 96.2.1 \
   -n monitoring -f infra/helm/monitoring-values.yaml --wait --timeout 15m
+# Traces: Tempo stores them, the OTel Collector receives them from the apps.
+helm repo add grafana-community https://grafana-community.github.io/helm-charts >/dev/null 2>&1 || true
+helm repo add open-telemetry https://open-telemetry.github.io/opentelemetry-helm-charts >/dev/null 2>&1 || true
+helm upgrade --install tempo grafana-community/tempo --version 3.2.2 \
+  -n monitoring -f infra/helm/tempo-values.yaml --wait --timeout 10m
+helm upgrade --install otel-collector open-telemetry/opentelemetry-collector --version 0.184.3 \
+  -n monitoring -f infra/helm/otel-collector-values.yaml --wait --timeout 10m
 kubectl apply -f infra/k8s/monitoring/
 
 # 7. Queue (NATS JetStream), database (CloudNativePG + a Postgres cluster), autoscaler (KEDA)

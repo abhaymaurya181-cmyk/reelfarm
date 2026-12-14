@@ -1,0 +1,42 @@
+# OpenTelemetry Collector (chart open-telemetry/opentelemetry-collector 0.184.3).
+# Apps send OTLP/HTTP here; it adds Kubernetes attributes, batches, and
+# forwards to Tempo. On GKE only the exporter changes.
+mode: deployment
+image:
+  repository: otel/opentelemetry-collector-k8s
+  tag: 0.166.0
+fullnameOverride: otel-collector
+nodeSelector: { reelfarm.io/pool: on-demand }
+resources:
+  requests: { cpu: 50m, memory: 64Mi }
+  limits: { memory: 256Mi }
+presets:
+  kubernetesAttributes:
+    enabled: true           # k8s_attributes processor + the RBAC it needs
+ports:                      # only OTLP/HTTP; the apps don't use gRPC or Jaeger/Zipkin
+  otlp: { enabled: false }
+  jaeger-compact: { enabled: false }
+  jaeger-thrift: { enabled: false }
+  jaeger-grpc: { enabled: false }
+  zipkin: { enabled: false }
+config:
+  receivers:
+    otlp:
+      protocols:
+        grpc: null
+        http: { endpoint: "${env:MY_POD_IP}:4318" }
+    jaeger: null
+    zipkin: null
+    prometheus: null
+  exporters:
+    otlp_grpc/tempo:
+      endpoint: tempo.monitoring.svc.cluster.local:4317
+      tls: { insecure: true }   # inside the cluster; mTLS would come with a mesh
+  service:
+    pipelines:
+      traces:
+        receivers: [otlp]
+        processors: [memory_limiter, k8s_attributes, batch]
+        exporters: [otlp_grpc/tempo]
+      metrics: null
+      logs: null

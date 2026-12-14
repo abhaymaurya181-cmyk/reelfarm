@@ -8,6 +8,7 @@ prometheus:
   prometheusSpec:
     retention: 2d
     scrapeInterval: 15s
+    enableFeatures: [exemplar-storage]   # keep trace_id exemplars (Phase 5b)
     nodeSelector: { reelfarm.io/pool: on-demand }
     resources:
       requests: { cpu: 100m, memory: 400Mi }
@@ -46,7 +47,21 @@ grafana:
   resources:
     requests: { cpu: 50m, memory: 128Mi }
     limits: { memory: 384Mi }
+  # Phase 5b: traces. Exemplars on Prometheus panels link to this datasource.
+  additionalDataSources:
+    - name: Tempo
+      uid: tempo
+      type: tempo
+      access: proxy
+      url: http://tempo.monitoring.svc.cluster.local:3200
+      jsonData:
+        tracesToMetrics: { datasourceUid: prometheus }
+        nodeGraph: { enabled: true }
   sidecar:
+    datasources:
+      exemplarTraceIdDestinations:
+        datasourceUid: tempo
+        traceIdLabelName: trace_id
     dashboards:
       enabled: true
       label: grafana_dashboard   # ConfigMaps with this label become dashboards

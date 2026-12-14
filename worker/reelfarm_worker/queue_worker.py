@@ -22,7 +22,10 @@ from pathlib import Path
 import nats
 from nats.errors import TimeoutError as NatsTimeout
 
-from . import blender, metrics, storage
+from opentelemetry.trace import SpanKind, Status, StatusCode
+
+from . import blender, metrics, storage, tracing
+from .tracing import tracer
 from .log import event, now
 from .render import render_and_upload
 
@@ -40,7 +43,8 @@ async def heartbeat(msg) -> None:
 
 async def publish_event(js, ev: dict) -> None:
     ev = {"ts": now(), "node": os.environ.get("NODE_NAME"), "pod": os.environ.get("POD_NAME"), **ev}
-    await js.publish(f"render.events.{ev['job_id']}", json.dumps(ev).encode())
+    # headers carry the current span, so the API's event.record joins this trace
+    await js.publish(f"render.events.{ev['job_id']}", json.dumps(ev).encode(), headers=tracing.inject())
     event(f"frame_{ev['type']}", **ev)
 
 
@@ -48,35 +52,54 @@ async def handle(js, s3, msg) -> None:
     task = json.loads(msg.data)
     attempt = msg.metadata.num_delivered
     base = {"job_id": task["job_id"], "frame": task["frame"], "attempt": attempt}
-    await publish_event(js, {"type": "started", **base})
+    attrs = {"job.id": task["job_id"], "frame": task["frame"], "attempt": attempt}
+    parent = tracing.extract(msg.headers)  # the API's nats.publish span for this frame
 
-    beat = asyncio.create_task(heartbeat(msg))
-    metrics.BUSY.set(1)
-    try:
-        with tempfile.TemporaryDirectory() as tmp:
-            record = await asyncio.to_thread(
-                render_and_upload, s3, task["job_id"], task["scene_key"], task["frame"],
-                Path(tmp), task.get("samples"), attempt,
-            )
-    except Exception as e:  # Blender error, missing scene, S3 error...
-        final = attempt >= MAX_DELIVER
-        await publish_event(js, {"type": "failed", "final": final, "error": str(e)[-2000:], **base})
-        metrics.FRAMES.labels("failed").inc()
-        if final:
-            await msg.term()            # give up: never redeliver
-        else:
-            await msg.nak(delay=5 * attempt)  # retry later, maybe on another worker
-        return
-    finally:
-        beat.cancel()
-        metrics.BUSY.set(0)
+    # Time spent in the queue, as a span that starts when the frame entered the stream.
+    if attempt == 1 and msg.metadata.timestamp:
+        tracer.start_span("queue.wait", context=parent, attributes=attrs,
+                          start_time=int(msg.metadata.timestamp.timestamp() * 1e9)).end()
 
-    await publish_event(js, {"type": "done", **base, **{k: record[k] for k in (
-        "wall_seconds", "cpu_seconds", "output_key", "threads")}})
-    await msg.ack()  # only now does the frame leave the queue
-    metrics.FRAMES.labels("done").inc()
-    metrics.RENDER_SECONDS.observe(record["wall_seconds"])
-    metrics.CPU_SECONDS.inc(record["cpu_seconds"] or 0)
+    # A short span sent at once: if this worker is killed mid-render, the trace
+    # still shows that this attempt started (and the retry next to it).
+    with tracer.start_as_current_span("frame.started", context=parent, kind=SpanKind.CONSUMER,
+                                      attributes=attrs):
+        await publish_event(js, {"type": "started", **base})
+    await asyncio.to_thread(tracing.flush)
+
+    with tracer.start_as_current_span("frame.render", context=parent, attributes=attrs) as span:
+        beat = asyncio.create_task(heartbeat(msg))
+        metrics.BUSY.set(1)
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                # to_thread copies contextvars, so spans inside stay in this trace
+                record = await asyncio.to_thread(
+                    render_and_upload, s3, task["job_id"], task["scene_key"], task["frame"],
+                    Path(tmp), task.get("samples"), attempt,
+                )
+        except Exception as e:  # Blender error, missing scene, S3 error...
+            span.record_exception(e)
+            span.set_status(Status(StatusCode.ERROR, str(e)[:200]))
+            final = attempt >= MAX_DELIVER
+            await publish_event(js, {"type": "failed", "final": final, "error": str(e)[-2000:], **base})
+            metrics.FRAMES.labels("failed").inc()
+            if final:
+                await msg.term()            # give up: never redeliver
+            else:
+                await msg.nak(delay=5 * attempt)  # retry later, maybe on another worker
+            return
+        finally:
+            beat.cancel()
+            metrics.BUSY.set(0)
+
+        await publish_event(js, {"type": "done", **base, **{k: record[k] for k in (
+            "wall_seconds", "cpu_seconds", "output_key", "threads")}})
+        await msg.ack()  # only now does the frame leave the queue
+        metrics.FRAMES.labels("done").inc()
+        tid = tracing.trace_id()
+        # exemplar: a dot on the render-time chart that links to this trace
+        metrics.RENDER_SECONDS.observe(record["wall_seconds"], exemplar={"trace_id": tid} if tid else None)
+        metrics.CPU_SECONDS.inc(record["cpu_seconds"] or 0)
 
 
 async def run() -> None:
@@ -97,6 +120,7 @@ async def run() -> None:
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, lambda s=sig: (event("stop_requested", signal=s.name), stop.set()))
 
+    tracing.setup()
     s3 = storage.client()
     metrics.serve()
     event("worker_ready", blender=blender.version(), threads=blender.threads())
@@ -117,4 +141,5 @@ async def run() -> None:
     # sends the last ack. Not drain(): it waits ~30 s on the pull subscription.
     await nc.flush()
     await nc.close()
+    tracing.shutdown()  # send the last spans
     event("worker_stopped", frames_done=done)

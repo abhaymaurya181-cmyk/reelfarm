@@ -19,7 +19,7 @@ from prometheus_client import make_asgi_app
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import func, select, text
 
-from . import metrics, queue
+from . import metrics, queue, tracing
 from .config import settings
 from .db import Session, engine
 from .models import Attempt, Frame, Job
@@ -42,8 +42,9 @@ async def lifespan(app: FastAPI):
     await engine.dispose()
 
 
-app = FastAPI(title="ReelFarm", version="0.3.0", lifespan=lifespan)
+app = FastAPI(title="ReelFarm", version="0.4.0", lifespan=lifespan)
 app.mount("/metrics", make_asgi_app())
+tracing.setup(app, engine)
 
 
 class JobIn(BaseModel):

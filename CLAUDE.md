@@ -44,7 +44,6 @@ real production engineering, not a tutorial.
 | Cost / carbon | Own per-frame calculation (`costmodel.toml`, docs/METHODOLOGY.md) |
 | UI | Next.js + TypeScript, Tailwind, TanStack Query, Recharts; backend-for-frontend proxy |
 | Cloud + IaC | GKE Standard with a spot node pool (min 0), Terraform |
-| Policy | Kyverno |
 
 ## Conventions
 
@@ -76,6 +75,10 @@ real production engineering, not a tutorial.
   the allowlist in `ui/src/app/api/[...path]/route.ts` on purpose. After any API
   model change run `make api-types` and commit `openapi.json` + `schema.d.ts`.
 - UI packages are pinned exactly (no `^`); pnpm with a committed lockfile.
+- Scripts that drive a job share `scripts/lib/farm.sh` (submit, wait, check).
+  Don't edit a script while it is running: bash reads it as it goes.
+- After a UI change, re-run `make e2e`; after a visible change, `make record-demo`
+  and commit the new `docs/demo/` files.
 - Storage goes through `storage.py` (`Store`), never a direct boto3/GCS call.
   `STORAGE_BACKEND` picks s3 (kind) or gcs (GKE).
 - Manifests are Kustomize: shared things in `infra/k8s`, environment-only
@@ -101,6 +104,9 @@ make dashboard   # regenerate the dashboard ConfigMap from gen_dashboard.py and 
 make cost        # Phase 6: cost, spot savings and CO2 for the newest job (JOB=<id> for another)
 make ui          # Phase 7: web UI on http://localhost:3001
 make api-types   # after changing API models: regenerate ui/openapi.json + TypeScript types
+make demo        # Phase 9: definition of done: 100 frames, node killed, back to 0, cost (PASS/FAIL)
+make e2e         # Playwright smoke test against make ui
+make record-demo # re-record docs/demo/demo.{mp4,gif} (Playwright + demo.sh + ffmpeg)
 make down     # delete the cluster
 # GKE (Phase 8): uses the gcloud configuration "reelfarm" and ~/.kube/reelfarm-gke only
 make gke-bootstrap  # project, state bucket, terraform.tfvars

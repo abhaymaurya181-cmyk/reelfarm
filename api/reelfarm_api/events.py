@@ -13,7 +13,7 @@ from datetime import datetime
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .costing import price
+from .costing import dead_attempts, price
 from .models import Attempt, Frame, Job
 
 FINAL = {"done", "failed"}
@@ -96,6 +96,14 @@ async def apply_event(session: AsyncSession, ev: dict) -> dict:
     stale = attempt < frame.attempts
     first_done = ev["type"] == "done" and frame.status != "done"
     news = await record_attempt(session, ev, counted=first_done)
+    if first_done:
+        # Earlier attempts that never reported back died with their worker or
+        # node. Their waste is known only now (it is capped by this render).
+        rows = (await session.execute(
+            select(Attempt).where(Attempt.job_id == ev["job_id"], Attempt.frame == ev["frame"])
+            .order_by(Attempt.attempt))).scalars().all()
+        news["dead"] = [(a.pool or "unknown", secs, p)
+                        for a, secs, p in dead_attempts(rows, ev.get("wall_seconds"))]
 
     new_status = next_frame_status(frame.status, ev["type"], ev.get("final", False), stale)
     if new_status == frame.status and (frame.status in FINAL or stale):

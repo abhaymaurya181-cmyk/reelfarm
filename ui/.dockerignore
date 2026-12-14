@@ -1,3 +1,5 @@
 node_modules
 .next
 *.log
+e2e/.out
+playwright-report

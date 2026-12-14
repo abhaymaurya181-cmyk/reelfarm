@@ -58,6 +58,8 @@ Each phase ends in a demo.
 | 8 | GKE | Terraform, spot node pool, Artifact Registry, CI; full demo in the cloud |
 | 9 | Polish | README, architecture diagram, recorded demo |
 
+All phases were done on 2026-12-14; see [progress.md](progress.md).
+
 **Stretch (after phase 9):** ML render-time predictor with experiment tracking,
 carbon-aware region choice, GPU worker pool, a Go operator with a `RenderJob` CRD.
 

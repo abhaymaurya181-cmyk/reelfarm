@@ -12,7 +12,7 @@
 | 6 | Cost and carbon | ✅ done 2026-12-14 |
 | 7 | Dashboard | ✅ done 2026-12-14 |
 | 8 | GKE | ✅ done 2026-12-14 |
-| 9 | Polish | ⚪ |
+| 9 | Polish | ✅ done 2026-12-14 |
 
 ---
 
@@ -698,4 +698,71 @@ make gke-down
 ### Next
 Phase 9: polish. README with an architecture diagram, a recorded demo, and a
 clean "how to run" for both kind and GKE.
+
+---
+
+## Phase 9: Polish (2026-12-14)
+
+### Built
+- **`make demo`**: the plan's definition of done as one script that passes or fails:
+  workers at 0 → submit 100 frames → at 30 done, a spot node dies with no
+  warning → every frame checked exactly once (the chaos checker) → workers back to
+  0 → cost and CO2. Shares `scripts/lib/farm.sh` with `make chaos`.
+- **`make record-demo`**: Playwright submits the job in the real UI and records
+  the browser while `demo.sh` kills the node; then it shows Grafana over the run.
+  ffmpeg makes `docs/demo/demo.mp4` (4×) and `demo.gif` (20×, 4 MB).
+- **`make e2e`**: Playwright smoke test (submit → done, thumbnail, cost panel
+  counts every frame, `/api/metrics` blocked). This is the UI test that Phase 7 listed as missing.
+- **README for a recruiter:** pitch, GIF, a skills table, a Mermaid diagram,
+  kind vs GKE, measured results, how to run it, the 10 ADRs, and what comes next.
+- **Fixes found by recording the demo:**
+  - Grafana's "Wasted render" read 0 s after a node kill: a dead worker never
+    reports, so only the cost report estimated it. Now the event recorder
+    estimates dead attempts when the frame finishes, using the same function
+    as the report (`costing.dead_attempts`), so the two agree. API 0.7.1.
+  - The UI cost panel stopped polling up to 4 s before the job ended and showed
+    99 of 100 frames. The job status is now part of the query key. UI 0.1.2.
+- `gke-down` deletes PVC disks before the cluster and gets a fresh token
+  before `terraform destroy` (found in the Phase 8 teardown).
+
+### Demo
+```
+make demo          # PASS/FAIL in the terminal
+make record-demo   # the video in docs/demo/
+```
+
+### Verified
+```
+frames                       100
+first frame started after    6s (workers start from 0)
+peak workers                 6
+spot node killed             reelfarm-worker2 at 30 frames
+frames retried               3
+job time                     408s (submit to last frame)
+back to 0 workers            56s after the job
+every frame exactly once     PASS
+```
+- Cost: $0.01731 total, 39.8% saved by spot, $0.00025 wasted (3 killed attempts,
+  estimated); 2.66 g CO2e vs 0.15 g on a clean grid. The UI shows the same total.
+- Grafana shows the queue draining from 100, workers 0 → 6 → 0, and 27 s of
+  wasted render at the kill (the checker measured 26.8 s).
+- 22 API tests pass; `make e2e` passes; `tsc` is clean.
+
+### Learned
+- **Recording a demo is a test.** Watching the run found two real bugs (live
+  waste, stale cost) that every unit test had missed.
+- **Measure from the data, not the script.** The first recording said "first
+  frame after 1 s" because the script started its clock late. Times now come from
+  the job's own database timestamps.
+- **Metrics lag.** Prometheus scrapes every 30 s, so a dashboard opened right after
+  scale-down still shows 6 workers. The recorder waits 45 s.
+- **kind nodes share one CPU.** With 6 workers × 2 threads on a 12-core laptop,
+  a frame takes ~25 s instead of ~9 s. On GKE each spot node has its own vCPUs.
+- **Don't edit a running bash script.** Bash reads the file as it goes, so a
+  trial run broke mid-way when I edited it.
+
+### Known limits
+- The demo kills a kind node and restarts it; on GKE a lost node is replaced,
+  not restarted. `make gke-submit` shows the GKE side.
+- The video is from kind; a GKE recording would need the cluster up (~$0.16/h).
 

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Waypoints } from "lucide-react";
 import { api, isActive } from "@/lib/api";
 import { duration } from "@/lib/utils";
@@ -35,9 +35,12 @@ export function JobView({ id, grafanaUrl }: { id: string; grafanaUrl: string }) 
   });
   const running = !job.data || isActive(job.data.status);
   const cost = useQuery({
-    queryKey: ["cost", id],
+    // Status in the key: when the job turns "done", fetch once more. Otherwise
+    // polling stops with a cost up to 4 s old (it showed 99 of 100 frames).
+    queryKey: ["cost", id, job.data?.status],
     queryFn: () => api.cost(id),
     refetchInterval: running ? 4000 : false,
+    placeholderData: keepPreviousData, // no flicker when the key changes
   });
 
   if (job.isError) return <p className="text-rose-600">Could not load job: {job.error.message}</p>;

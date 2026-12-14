@@ -1,0 +1,27 @@
+[20:36:28] 2/6 job aba2ad64-dcf2-424e-abd9-e97bf3c8753d: 100 frames
+[20:36:28]     UI: http://localhost:3001/jobs/aba2ad64-dcf2-424e-abd9-e97bf3c8753d  (make ui)
+[20:36:45]     first frame done; workers now 4
+[20:38:43] 3/6 30 frames done: spot node reelfarm-worker2 dies with no warning (docker kill)
+[20:38:44]     reelfarm-worker2 is gone mid-frame; its frames go back to the queue after the 30 s ack wait
+[20:43:16] 4/6 job finished; checking every frame
+    {"result": "PASS", "frames": 100, "pngs": 100, "attempts": 103, "extra_attempts": 3, "wasted_s": 26.8, "nodes": ["reelfarm-worker2", "reelfarm-worker3"], "problems": []}
+[20:43:16] restoring reelfarm-worker2
+[20:43:18]     reelfarm-worker2 is back
+[20:43:18] 5/6 waiting for workers to scale back to zero (KEDA cooldown 60 s)
+[20:44:14]     workers: 0 (56s after the last frame); peak was 6
+[20:44:14] 6/6 cost and carbon
+Total cost       $0.01731  (kept $0.01705, wasted $0.00025)
+Per frame        $0.00017  0.027 g CO2e
+All on-demand    $0.02872  spot saved $0.01142 (39.8%)
+Energy           3.92 Wh   CO2e 2.66 g
+Same job in europe-north1: 0.15 g CO2e (grid 39.0 vs 679.0 g/kWh)
+Note: 3 killed attempt(s) estimated (see docs/METHODOLOGY.md)
+
+frames                       100
+first frame started after    6s (workers start from 0)
+peak workers                 6
+spot node killed             reelfarm-worker2 at 30 frames
+frames retried               3
+job time                     408s (submit to last frame)
+back to 0 workers            56s after the job
+every frame exactly once     PASS

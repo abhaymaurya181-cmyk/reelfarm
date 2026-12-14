@@ -2,12 +2,12 @@
 
 Finished attempts were priced when their event arrived (events.py). Attempts
 whose worker was killed mid-render never report back; here we estimate how
-long they ran (costing.dead_attempt_seconds) and price them as wasted work.
+long they ran (costing.dead_attempts) and price them as wasted work.
 """
 
 from collections import defaultdict
 
-from .costing import dead_attempt_seconds, model, price
+from .costing import dead_attempts, model
 
 
 def build(attempts: list) -> dict:
@@ -27,16 +27,13 @@ def build(attempts: list) -> dict:
         f = {"frame": frame, "attempts": len(rows), "node": kept.node if kept else None,
              "pool": kept.pool if kept else None, "cost_usd": 0.0, "wasted_usd": 0.0,
              "energy_wh": 0.0, "co2_g": 0.0}
-        for i, a in enumerate(rows):
+        dead = {a.attempt: p for a, _, p in dead_attempts(rows, kept.wall_seconds if kept else None)}
+        for a in rows:
             if a.cost_usd is not None:
                 p = {"cost_usd": a.cost_usd, "on_demand_usd": a.on_demand_usd,
                      "energy_wh": a.energy_wh, "co2_g": a.co2_g}
-            elif a.status == "started":  # never reported back: estimate
-                nxt = rows[i + 1].started_at if i + 1 < len(rows) else None
-                secs = dead_attempt_seconds(a.started_at, nxt, kept.wall_seconds if kept else None)
-                if secs is None:
-                    continue  # still rendering, or nothing to compare with
-                p = price(a.usage(secs, None))
+            elif a.attempt in dead:  # never reported back: estimated
+                p = dead[a.attempt]
                 estimated += 1
             else:
                 continue

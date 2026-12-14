@@ -13,3 +13,5 @@ next-env.d.ts
 *.tsbuildinfo
 terraform.tfvars
 .terraform.lock.hcl.bak
+ui/e2e/.out/
+ui/playwright-report/

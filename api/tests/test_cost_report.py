@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 import pytest
 
 from reelfarm_api.cost_report import build
-from reelfarm_api.costing import price
+from reelfarm_api.costing import dead_attempts, price
 from reelfarm_api.models import Attempt
 
 T = datetime(2026, 12, 14, 12, 0, 0)
@@ -47,3 +47,13 @@ def test_killed_worker_is_estimated_as_waste():
 def test_frame_still_rendering_is_not_priced():
     r = build([killed(1)])
     assert r["frames_done"] == 0 and r["total_usd"] == 0 and r["estimated_attempts"] == 0
+
+
+def test_dead_attempts_shared_by_report_and_live_metrics():
+    rows = [killed(1), killed(1, attempt=2, start=T + timedelta(seconds=40)),
+            done(1, attempt=3, start=T + timedelta(seconds=80))]
+    dead = dead_attempts(rows, kept_wall=10.0)
+    assert [(a.attempt, s) for a, s, _ in dead] == [(1, 10.0), (2, 10.0)]  # capped by the render
+    assert sum(p["cost_usd"] for *_, p in dead) == pytest.approx(build(rows)["wasted_usd"], rel=1e-3)
+    # the last attempt still rendering is not dead yet
+    assert dead_attempts([killed(1)], kept_wall=10.0) == []

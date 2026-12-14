@@ -83,3 +83,22 @@ def dead_attempt_seconds(started: datetime | None, next_started: datetime | None
         return None
     gap = (next_started - started).total_seconds()
     return min(max(0.0, gap - ACK_WAIT), kept_wall)
+
+
+def dead_attempts(rows: list, kept_wall: float | None) -> list[tuple]:
+    """Attempts of one frame (sorted by attempt number) whose worker died.
+
+    An attempt that never reported back but has a later attempt after it is
+    dead. Returns (attempt, estimated seconds, price) for each one. Used by the
+    cost report and, live, by the event recorder when the frame finishes, so
+    Grafana and GET /jobs/{id}/cost agree.
+    """
+    out = []
+    for i, a in enumerate(rows):
+        if a.cost_usd is not None or a.status != "started" or i + 1 >= len(rows):
+            continue
+        secs = dead_attempt_seconds(a.started_at, rows[i + 1].started_at, kept_wall)
+        if secs is not None:
+            out.append((a, secs, price(a.usage(secs, None))))
+    return out
+

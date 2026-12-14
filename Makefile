@@ -1,4 +1,4 @@
-.PHONY: up down status render-one deploy submit-job watch chaos grafana dashboard cost ui api-types gke-bootstrap gke-up gke-down gke-delete gke-submit gke-ui gke-grafana gke-status
+.PHONY: up down status render-one deploy submit-job watch chaos demo record-demo e2e grafana dashboard cost ui api-types gke-bootstrap gke-up gke-down gke-delete gke-submit gke-ui gke-grafana gke-status
 
 up:      ## Create the kind cluster, storage, NATS, Postgres and KEDA
 	./scripts/cluster-up.sh
@@ -24,6 +24,15 @@ watch:       ## Phase 3 demo: queue length and worker count every 2 s (Ctrl-C to
 
 chaos:       ## Phase 4 demo: break pods, nodes and the API mid-job; every frame must still be right
 	./scripts/chaos.sh
+
+demo:        ## Phase 9: the whole story: 100 frames, 0 -> N workers, a spot node killed, back to 0, cost
+	./scripts/demo.sh
+
+record-demo: ## Phase 9: record the demo (Playwright + demo.sh) into docs/demo/ (mp4, gif)
+	./scripts/record-demo.sh
+
+e2e:         ## Phase 9: browser smoke test against make ui (submit a job, see it finish)
+	cd ui && pnpm exec playwright test e2e/smoke.spec.ts
 
 grafana:     ## Phase 5: open Grafana on http://localhost:3000 (password in .env)
 	@grep '^GRAFANA_ADMIN_PASSWORD' .env | sed 's/GRAFANA_ADMIN_PASSWORD=/user admin, password /'

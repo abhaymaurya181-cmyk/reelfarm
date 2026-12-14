@@ -1,4 +1,4 @@
-.PHONY: up down status render-one deploy submit-job watch
+.PHONY: up down status render-one deploy submit-job watch chaos
 
 up:      ## Create the kind cluster, storage, NATS, Postgres and KEDA
 	./scripts/cluster-up.sh
@@ -21,3 +21,6 @@ submit-job:  ## Phase 2 demo: submit a 20-frame job and watch it finish
 
 watch:       ## Phase 3 demo: queue length and worker count every 2 s (Ctrl-C to stop)
 	./scripts/watch.sh
+
+chaos:       ## Phase 4 demo: break pods, nodes and the API mid-job; every frame must still be right
+	./scripts/chaos.sh

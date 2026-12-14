@@ -3,6 +3,7 @@
 POST /jobs        submit a render job (scene + frame range + samples)
 GET  /jobs        list jobs with progress
 GET  /jobs/{id}   one job with every frame
+GET  /jobs/{id}/attempts  every delivery of every frame, incl. wasted re-renders
 """
 
 import asyncio
@@ -19,7 +20,7 @@ from sqlalchemy import func, select, text
 from . import queue
 from .config import settings
 from .db import Session, engine
-from .models import Frame, Job
+from .models import Attempt, Frame, Job
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
@@ -39,7 +40,7 @@ async def lifespan(app: FastAPI):
     await engine.dispose()
 
 
-app = FastAPI(title="ReelFarm", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="ReelFarm", version="0.2.0", lifespan=lifespan)
 
 
 class JobIn(BaseModel):
@@ -80,6 +81,21 @@ class JobOut(BaseModel):
     started_at: datetime | None
     finished_at: datetime | None
     frames: list[FrameOut] | None = None
+
+
+class AttemptOut(BaseModel):
+    frame: int
+    attempt: int
+    status: str      # started (never finished: the worker died) | done | failed
+    counted: bool    # true for the one result we kept
+    node: str | None
+    pod: str | None
+    wall_seconds: float | None
+    error: str | None
+    started_at: datetime | None
+    finished_at: datetime | None
+
+    model_config = {"from_attributes": True}
 
 
 async def progress_for(session, job_ids) -> dict:
@@ -135,6 +151,17 @@ async def get_job(job_id: uuid.UUID) -> JobOut:
         frames = (await session.scalars(select(Frame).where(Frame.job_id == job_id).order_by(Frame.frame))).all()
         prog = await progress_for(session, [job_id])
     return to_out(job, prog.get(job_id, {}), frames)
+
+
+@app.get("/jobs/{job_id}/attempts", response_model=list[AttemptOut])
+async def get_attempts(job_id: uuid.UUID) -> list[AttemptOut]:
+    async with Session() as session:
+        if await session.get(Job, job_id) is None:
+            raise HTTPException(404, "job not found")
+        rows = (await session.scalars(
+            select(Attempt).where(Attempt.job_id == job_id).order_by(Attempt.frame, Attempt.attempt)
+        )).all()
+    return [AttemptOut.model_validate(r) for r in rows]
 
 
 @app.get("/healthz")

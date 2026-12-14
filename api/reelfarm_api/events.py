@@ -2,7 +2,10 @@
 
 A frame can be delivered more than once (a worker died, the frame was
 redelivered), and events can arrive late. So every rule here is idempotent and
-never moves a frame backwards: a late "started" cannot undo a "done".
+never moves a frame backwards: a late "started" cannot undo a "done", and an
+event from an older attempt cannot change a newer one (only its "done" counts).
+
+Every delivery is also kept in `attempts`, so wasted work is visible.
 """
 
 from datetime import datetime
@@ -10,15 +13,21 @@ from datetime import datetime
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .models import Frame, Job
+from .models import Attempt, Frame, Job
 
 FINAL = {"done", "failed"}
 
 
-def next_frame_status(current: str, event_type: str, final_failure: bool) -> str:
-    """Pure state machine for one frame. Kept separate so it is easy to test."""
+def next_frame_status(current: str, event_type: str, final_failure: bool,
+                      stale: bool = False) -> str:
+    """Pure state machine for one frame. Kept separate so it is easy to test.
+
+    `stale` means the event comes from an older attempt than the newest one seen.
+    """
     if current == "done":
         return "done"  # done is terminal: nothing can undo it
+    if stale and event_type != "done":
+        return current  # an old attempt's start/failure says nothing about the newest one
     if event_type == "started":
         return "rendering" if current != "failed" else current
     if event_type == "done":
@@ -32,15 +41,45 @@ def parse_ts(value: str | None) -> datetime | None:
     return datetime.fromisoformat(value) if value else None
 
 
+async def record_attempt(session: AsyncSession, ev: dict, counted: bool) -> None:
+    """Upsert the row for this delivery. Events for one attempt can repeat."""
+    key = (ev["job_id"], ev["frame"], ev.get("attempt", 0))
+    row = await session.get(Attempt, key)
+    if row is None:
+        row = Attempt(job_id=key[0], frame=key[1], attempt=key[2], status="started")
+        session.add(row)
+    row.node = ev.get("node", row.node)
+    row.pod = ev.get("pod", row.pod)
+    if ev["type"] == "started":
+        row.started_at = row.started_at or parse_ts(ev.get("ts"))
+        return
+    if row.status in FINAL:
+        return  # duplicate done/failed for this attempt
+    row.status = ev["type"]
+    row.finished_at = parse_ts(ev.get("ts"))
+    if ev["type"] == "done":
+        row.wall_seconds = ev.get("wall_seconds")
+        row.cpu_seconds = ev.get("cpu_seconds")
+        row.counted = counted
+    else:
+        row.error = ev.get("error")
+
+
 async def apply_event(session: AsyncSession, ev: dict) -> None:
     frame = await session.get(Frame, (ev["job_id"], ev["frame"]))
     if frame is None:
         return  # unknown frame (e.g. job deleted): ignore
     job = await session.get(Job, ev["job_id"])
 
-    new_status = next_frame_status(frame.status, ev["type"], ev.get("final", False))
-    if new_status == frame.status and frame.status in FINAL:
-        return  # duplicate or late event for a finished frame
+    attempt = ev.get("attempt", 0)
+    stale = attempt < frame.attempts
+    first_done = ev["type"] == "done" and frame.status != "done"
+    await record_attempt(session, ev, counted=first_done)
+
+    new_status = next_frame_status(frame.status, ev["type"], ev.get("final", False), stale)
+    if new_status == frame.status and (frame.status in FINAL or stale):
+        await session.flush()
+        return  # duplicate, late or stale event: only the attempt row changed
 
     frame.status = new_status
     frame.attempts = max(frame.attempts, ev.get("attempt", 0))

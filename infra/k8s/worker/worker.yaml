@@ -18,8 +18,12 @@ spec:
         cloud.google.com/gke-spot: "true"
       tolerations:
         - { key: cloud.google.com/gke-spot, operator: Equal, value: "true", effect: NoSchedule }
-      # On SIGTERM the worker finishes its current frame (~10 s) before exiting.
-      terminationGracePeriodSeconds: 60
+        # A dead node's workers are replaced after 30 s instead of the default 5 min.
+        - { key: node.kubernetes.io/not-ready, operator: Exists, effect: NoExecute, tolerationSeconds: 30 }
+        - { key: node.kubernetes.io/unreachable, operator: Exists, effect: NoExecute, tolerationSeconds: 30 }
+      # On SIGTERM the worker finishes its current frame (~10-20 s) before exiting.
+      # 25 s fits inside GKE's ~30 s spot notice; longer frames rely on redelivery.
+      terminationGracePeriodSeconds: 25
       securityContext:
         runAsNonRoot: true
         seccompProfile: { type: RuntimeDefault }

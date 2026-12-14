@@ -60,7 +60,9 @@ real production engineering, not a tutorial.
 - Only the API writes to Postgres. Workers publish events to NATS.
 - Python projects use `uv` with a committed `uv.lock`.
 - KEDA owns the worker replica count: never set `replicas:` on the worker Deployment.
-- Workers must handle SIGTERM: finish the current frame, ack, exit.
+- Workers must handle SIGTERM: finish the current frame, ack, exit (within 25 s).
+- Every delivery of a frame is an `attempts` row; "done" is final. Results must
+  be idempotent (fixed output key per frame).
 
 ## Commands
 
@@ -71,6 +73,7 @@ make render-one  # Phase 1 demo: render one frame on a spot node (also creates t
 make deploy      # build + deploy the API, the workers and their KEDA ScaledObject
 make submit-job  # Phase 2 demo: submit a 20-frame job and watch it finish
 make watch       # Phase 3 demo: queue length and worker count every 2 s
+make chaos       # Phase 4 demo: 5 failure scenarios, each must PASS
 make down     # delete the cluster
 ```
 

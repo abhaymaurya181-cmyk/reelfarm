@@ -6,7 +6,7 @@
 | 1 | One frame | ✅ done 2026-12-13 |
 | 2 | Jobs and queue | ✅ done 2026-12-14 |
 | 3 | Scale to zero | ✅ done 2026-12-14 |
-| 4 | Chaos | ⚪ |
+| 4 | Chaos | ✅ done 2026-12-14 |
 | 5 | Observability | ⚪ |
 | 6 | Cost and carbon | ⚪ |
 | 7 | Dashboard | ⚪ |
@@ -267,3 +267,81 @@ Workers go 0 → 4 → 0.
 ### Next
 Phase 4: chaos. Kill spot nodes and pods mid-job (like a spot preemption) and
 prove no frame is lost or rendered twice.
+
+
+---
+
+## Phase 4: Chaos (2026-12-14)
+
+### Built
+- ADR 0005: our own chaos script; "at-least-once work, exactly-once result".
+- **`attempts` table** (migration 0002, API `0.2.0`): one row per delivery of a
+  frame, with pod, node, status, timings and `counted` (the result we kept).
+  New endpoint `GET /jobs/{id}/attempts`. Phase 6 (cost) and 7 (dashboard) will
+  use it.
+- **Bug fix in the event state machine:** a late "failed" from an old attempt
+  could put a frame that a newer attempt was rendering back to "queued". Events
+  from older attempts now only count if they are a "done". 3 new tests (8 total).
+- **Workers behave like GKE spot:** `terminationGracePeriodSeconds: 25` (fits
+  in the ~30 s spot notice) and 30 s `not-ready`/`unreachable` tolerations
+  (default 300 s), so a dead node's workers are replaced quickly.
+- `scripts/chaos.sh` (`make chaos`): 5 scenarios, each followed by
+  `scripts/chaos_check.py`, which prints PASS/FAIL, extra attempts and wasted
+  render seconds. It brings stopped nodes back at the end.
+
+### Demo
+```bash
+make chaos           # all 5, about 6 min
+./scripts/chaos.sh 3 # just one
+```
+
+### Verified (full run, back to back)
+```
+scenario      result    time  frames  attempts  extra  wasted s  nodes
+pod-sigkill   PASS       43s      12        13      1       3.1  worker2
+spot-preempt  PASS       56s      16        16      0       0.0  worker2 worker3
+node-crash    PASS      140s      16        19      3      20.7  worker2 worker3
+api-restart   PASS       44s      12        12      0       0.0  worker2
+poison-frame  PASS       52s       2        10      8       0.1  worker2
+
+5/5 scenarios passed
+```
+PASS means: every frame done, **exactly one PNG per frame** in S3, exactly one
+counted attempt per frame, and no worker on the on-demand node. For the poison
+frame: each frame failed after exactly 5 attempts, and the job is marked failed.
+
+### Learned
+- **Exactly-once work is not possible; exactly-once results are.** A frame
+  killed after upload but before ack is rendered again. A fixed output key +
+  "done is final" makes that harmless; the `attempts` table makes it visible.
+- **A drain is a spot notice.** With taint + drain (25 s) before the node
+  stopped, running frames finished: 0 extra attempts. Without warning
+  (`docker kill`), 3 frames were lost and redelivered.
+- **A node crash is the slowest failure (140 s for 16 frames).** Frames come
+  back after the 30 s ack wait, but new workers only start after the node is
+  marked not-ready (~40 s) plus our 30 s toleration. With the default 300 s
+  toleration, dead pods would have counted as capacity for 5 minutes.
+- **A frame redelivered after a crash also waits for a free worker.** The first
+  wasted-seconds estimate counted that queue wait as work (153 s for 3
+  frames). Now capped at the frame's real render time: ~21 s.
+- **The API is not on the hot path.** With the API down, workers kept rendering
+  and publishing events; `EVENTS` held them and the API caught up after restart
+  (0 extra attempts).
+- **SIGKILL from inside a pod does not work on PID 1.** The kernel ignores it
+  for a namespace's init process. The script kills the worker's PID from the
+  node instead (`crictl inspect` → pid → `kill -9`), like the OOM killer.
+- A stopped or killed kind node comes back with `docker start`. Its old pods
+  stay `Unknown` until its kubelet returns, then are cleaned up.
+
+### Known limits (fix later)
+- Wasted seconds for a dead attempt are an estimate: we never hear from a dead
+  worker. Logging heartbeats per attempt would make it exact.
+- We have not tested `docker stop` on a node *without* a drain first (does the
+  kind node send SIGTERM to pods on shutdown?). On GKE the drain-like notice
+  comes from the platform, so the drain path is the one that matters.
+- No network faults (latency, partitions). Chaos Mesh is the stretch goal for that.
+- Still no outbox in the API, and NATS still has no auth.
+
+### Next
+Phase 5: observability. Prometheus + Grafana for queue depth, workers,
+frame times and errors; OpenTelemetry traces from API to worker.

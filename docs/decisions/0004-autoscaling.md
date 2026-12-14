@@ -19,7 +19,7 @@ reads an outside metric (our queue) and can scale to zero. We write a
 ### Scale the Phase 2 Deployment, with a gentle stop
 A `ScaledObject` changes `replicas` on the `worker` Deployment. On SIGTERM a
 worker stops fetching, finishes the frame it has, uploads, acks, and exits.
-`terminationGracePeriodSeconds: 60` gives it time (a frame takes about 10 s).
+`terminationGracePeriodSeconds` gives it time (a frame takes about 10 s; 25 s since Phase 4, see ADR 0005).
 - The same SIGTERM handling covers GKE spot preemption (about 30 s notice),
   which Phase 4 tests.
 - Redelivery after `ack_wait` is still the safety net if a pod dies hard.

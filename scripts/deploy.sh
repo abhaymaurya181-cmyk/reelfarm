@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 NS=reelfarm
-API_IMAGE=reelfarm-api:0.1.0
+API_IMAGE=reelfarm-api:0.2.0
 WORKER_IMAGE=reelfarm-worker:0.3.0
 
 docker build -q -t "$API_IMAGE" api/

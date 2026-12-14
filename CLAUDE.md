@@ -76,6 +76,15 @@ real production engineering, not a tutorial.
   the allowlist in `ui/src/app/api/[...path]/route.ts` on purpose. After any API
   model change run `make api-types` and commit `openapi.json` + `schema.d.ts`.
 - UI packages are pinned exactly (no `^`); pnpm with a committed lockfile.
+- Storage goes through `storage.py` (`Store`), never a direct boto3/GCS call.
+  `STORAGE_BACKEND` picks s3 (kind) or gcs (GKE).
+- Manifests are Kustomize: shared things in `infra/k8s`, environment-only
+  things in `infra/overlays/{kind,gke}`. Both must render in CI.
+- Cloud: no keys. Pods use Workload Identity (bucket IAM on the Kubernetes
+  ServiceAccount); CI uses GitHub OIDC. GCP commands use the gcloud
+  configuration `reelfarm` only, never the default one.
+- Every cloud resource must be removed by `terraform destroy` (`force_destroy`,
+  no deletion protection, no LoadBalancers outside Terraform).
 
 ## Commands
 
@@ -93,6 +102,11 @@ make cost        # Phase 6: cost, spot savings and CO2 for the newest job (JOB=<
 make ui          # Phase 7: web UI on http://localhost:3001
 make api-types   # after changing API models: regenerate ui/openapi.json + TypeScript types
 make down     # delete the cluster
+# GKE (Phase 8): uses the gcloud configuration "reelfarm" and ~/.kube/reelfarm-gke only
+make gke-bootstrap  # project, state bucket, terraform.tfvars
+make gke-up         # terraform apply + platform + overlay (waits for CI images of HEAD)
+make gke-submit / gke-ui / gke-grafana / gke-status
+make gke-down       # terraform destroy
 ```
 
 ## Layout
@@ -105,7 +119,10 @@ infra/helm/     Helm values for NATS, CloudNativePG, KEDA and kube-prometheus-st
 infra/k8s/monitoring/  ServiceMonitor/PodMonitor + dashboard as code (gen_dashboard.py)
                 (Helm values for Tempo and the OTel Collector are in infra/helm/)
 infra/kind/     kind cluster config
-infra/k8s/      Kubernetes manifests, one folder per component
+infra/k8s/      Kustomize base: Kubernetes manifests, one folder per component
+infra/overlays/ kind (SeaweedFS, S3) and gke (GCS, Artifact Registry, SHA tags)
+infra/terraform/ GKE, node pools, buckets, Artifact Registry, CI identity, budget
+.github/workflows/ CI: tests, contract and drift checks, image push on main
 scripts/        cluster and demo scripts
 docs/           plan, progress, ADRs
 ```

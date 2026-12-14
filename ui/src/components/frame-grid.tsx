@@ -12,6 +12,12 @@ const TILE: Record<string, string> = {
   failed: "border-rose-400 bg-rose-50 dark:bg-rose-950",
 };
 
+/** "reelfarm-worker2" -> "worker2"; GKE "gke-reelfarm-spot-e51c31de-66vb" -> "spot-66vb". */
+function shortNode(node: string) {
+  const gke = node.match(/^gke-reelfarm-([a-z-]+?)-[0-9a-f]{8}-(\w+)$/);
+  return gke ? `${gke[1]}-${gke[2]}` : node.replace(/^reelfarm-/, "");
+}
+
 function tooltip(f: Frame) {
   const parts = [`frame ${f.frame}: ${f.status}`];
   if (f.node) parts.push(`node ${f.node}`);
@@ -65,7 +71,7 @@ export function FrameGrid({ jobId, frames }: { jobId: string; frames: Frame[] })
               )}
               {f.node && (
                 <span className="absolute bottom-1 left-1.5 rounded bg-black/55 px-1 text-[10px] text-white">
-                  {f.node.replace("reelfarm-", "")}
+                  {shortNode(f.node)}
                 </span>
               )}
             </li>

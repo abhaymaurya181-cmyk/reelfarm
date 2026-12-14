@@ -11,7 +11,7 @@
 | 5b | Traces | ✅ done 2026-12-14 |
 | 6 | Cost and carbon | ✅ done 2026-12-14 |
 | 7 | Dashboard | ✅ done 2026-12-14 |
-| 8 | GKE | ⚪ |
+| 8 | GKE | ✅ done 2026-12-14 |
 | 9 | Polish | ⚪ |
 
 ---
@@ -619,4 +619,81 @@ make ui      # open http://localhost:3001, click Render, watch the grid fill in
 Phase 8: GKE. Terraform for the cluster (spot node pool, min 0), Artifact
 Registry, CI that builds the three images; the full demo in the cloud, then
 `terraform destroy`.
+
+---
+
+## Phase 8: GKE, Terraform and keyless CI (2026-12-14)
+
+### Built
+- **Storage interface.** Worker and API read and write through one `Store`
+  (`STORAGE_BACKEND=s3` → SeaweedFS on kind, `gcs` → Google Cloud Storage).
+  API and worker are now 0.7.0.
+- **Kustomize.** `infra/k8s` is the base; `infra/overlays/kind` adds SeaweedFS and
+  S3 settings; `infra/overlays/gke` sets the GCS buckets, Artifact Registry images
+  tagged with the commit SHA, and at most 3 workers. Helm charts for the platform
+  moved to `scripts/platform-up.sh`, shared by kind and GKE.
+- **Terraform (`infra/terraform`).** VPC, GKE Standard (zonal, asia-south1-a), an
+  `on-demand` pool (1 × e2-standard-4) and a `spot` pool (0..3, tainted),
+  a minimal node service account, Artifact Registry with cleanup, two buckets,
+  bucket IAM straight to the Kubernetes ServiceAccounts (no keys), a budget
+  with alerts, and the GitHub Workload Identity Federation pool. State lives in a
+  versioned GCS bucket.
+- **CI (`.github/workflows/ci.yml`).** On every push: API tests, a worker import check,
+  the API contract (`openapi.json` must match the code), UI typecheck and build,
+  both overlays render, and the dashboard has not drifted. On `main`: build and push the three images
+  to Artifact Registry using GitHub OIDC (no service-account key).
+- **Scripts.** `make gke-bootstrap` (gcloud config, project, state bucket, tfvars),
+  `make gke-up` (Terraform → platform → wait for CI images → apply overlay →
+  demo scene), `make gke-submit`, `gke-ui`, `gke-grafana`, `gke-down`. A separate
+  gcloud configuration and kubeconfig file keep other accounts untouched.
+- UI: GKE node names are shortened on the frame tiles (`spot-66vb`).
+- ADR 0010.
+
+### Demo
+```
+make gke-bootstrap && make gke-up
+make gke-submit      # 12 frames; spot nodes 0 -> 3 -> 0
+make gke-ui          # http://localhost:3001
+make gke-down
+```
+
+### Verified
+- `terraform apply` built the cluster; nodes are labelled by GKE itself
+  (`cloud.google.com/gke-spot`, instance type, region), with no fake labels.
+- CI pushed `reelfarm-{api,worker,ui}` for the commit; `gke-up` deployed exactly
+  that SHA. `make-scene` wrote `demo-c3.blend` to GCS through Workload Identity.
+- 12-frame job: queued 28 s while the first spot node booted, then KEDA went to
+  3 workers and the cluster autoscaler to 3 spot nodes; done in 110 s
+  (avg 8.8 s per frame). Frames spread over 3 spot nodes.
+- Cost model unchanged: $0.00099 for 12 frames, 39.8% saved by spot,
+  0.17 g CO2e (Mumbai grid). The worker read real GKE node labels.
+- The UI on GKE shows the grid, PNG thumbnails (read from GCS) and the cost panel.
+  The job's trace is in Tempo.
+- Scale-down: workers 3 → 0 about 1 min after the job; spot nodes 3 → 0 about 11 min
+  later (cluster autoscaler waits ~10 min before removing an idle node).
+
+### Learned
+- **A shared project has history.** The project already had a `github`
+  identity pool, so ours is now `reelfarm-github`. Names in shared places need a prefix.
+- **Order matters across systems.** Bucket IAM for Kubernetes ServiceAccounts
+  needs the cluster's identity pool (`<project>.svc.id.goog`), which exists only
+  once the cluster does. Terraform can't see that link, so `depends_on` says it.
+- **The billing currency is part of the API.** The budget is rejected unless it
+  uses the account's currency (INR here).
+- **CI found real drift on its first run.** The API version bump changed
+  `openapi.json`; the contract check caught it.
+- **Pin what exists.** `setup-uv` publishes no `v10` major tag; check every tag
+  before relying on it.
+- **Cold start is the cost of scale-to-zero.** The first frame waited about 28 s for a spot
+  node. A warm node would be faster but costs money all day.
+
+### Known limits (fix later)
+- No login; UI and Grafana are port-forwarded only. IAP is the next step.
+- One zone, so a zone outage stops the farm.
+- `gke-up` deploys from a laptop; GitOps (Argo CD) would make the cluster pull.
+- Postgres has one instance and no backups to GCS.
+
+### Next
+Phase 9: polish. README with an architecture diagram, a recorded demo, and a
+clean "how to run" for both kind and GKE.
 

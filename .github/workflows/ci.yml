@@ -69,6 +69,7 @@ jobs:
       contents: read
       id-token: write # to get GitHub's OIDC token
     strategy:
+      fail-fast: false # one image failing should not cancel the others
       matrix:
         image: [api, worker, ui]
     steps:

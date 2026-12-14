@@ -3,15 +3,16 @@
 # Only workflows of one repo may do this.
 
 resource "google_iam_workload_identity_pool" "github" {
-  workload_identity_pool_id = "github"
-  display_name              = "GitHub Actions"
+  # Prefixed: a project may already have its own "github" pool (this one did).
+  workload_identity_pool_id = "reelfarm-github"
+  display_name              = "ReelFarm GitHub Actions"
   depends_on                = [google_project_service.apis]
 }
 
 resource "google_iam_workload_identity_pool_provider" "github" {
   workload_identity_pool_id          = google_iam_workload_identity_pool.github.workload_identity_pool_id
-  workload_identity_pool_provider_id = "github"
-  display_name                       = "GitHub OIDC"
+  workload_identity_pool_provider_id = "reelfarm-github"
+  display_name                       = "ReelFarm GitHub OIDC"
   attribute_mapping = {
     "google.subject"       = "assertion.sub"
     "attribute.repository" = "assertion.repository"

@@ -248,6 +248,8 @@ resource "google_storage_bucket_iam_member" "worker" {
   bucket = each.value
   role   = "roles/storage.objectUser"
   member = local.ksa.worker
+  # The "<project>.svc.id.goog" identity pool exists only once the cluster does.
+  depends_on = [google_container_cluster.this]
 }
 
 # The API only reads: scene list and frame PNGs for the UI.
@@ -259,6 +261,8 @@ resource "google_storage_bucket_iam_member" "api" {
   bucket = each.value
   role   = "roles/storage.objectViewer"
   member = local.ksa.api
+  # The "<project>.svc.id.goog" identity pool exists only once the cluster does.
+  depends_on = [google_container_cluster.this]
 }
 
 # ---------- Cost guardrail ----------

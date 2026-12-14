@@ -20,7 +20,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       initContainers:
         - name: migrate
-          image: reelfarm-api:0.5.0
+          image: reelfarm-api:0.6.0
           command: [alembic, upgrade, head]
           env: &env
             - name: DATABASE_URL
@@ -35,9 +35,18 @@ spec:
             capabilities: { drop: [ALL] }
       containers:
         - name: api
-          image: reelfarm-api:0.5.0
+          image: reelfarm-api:0.6.0
           ports: [{ name: http, containerPort: 8000 }]
-          env: *env
+          env:
+            - name: DATABASE_URL
+              valueFrom: { secretKeyRef: { name: reelfarm-db-app, key: uri } }
+            - { name: NATS_URL, value: "nats://nats:4222" }
+            - { name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://otel-collector.monitoring.svc.cluster.local:4318" }
+            - { name: OTEL_SERVICE_NAME, value: reelfarm-api }
+            # Phase 7: read-only S3 use (scene list, frame PNGs for the UI)
+            - { name: S3_ENDPOINT, value: "http://seaweedfs:8333" }
+          envFrom:
+            - secretRef: { name: s3-credentials }
           readinessProbe:
             httpGet: { path: /readyz, port: http }
             periodSeconds: 5

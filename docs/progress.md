@@ -10,7 +10,7 @@
 | 5 | Observability (metrics) | ✅ done 2026-12-14 |
 | 5b | Traces | ✅ done 2026-12-14 |
 | 6 | Cost and carbon | ✅ done 2026-12-14 |
-| 7 | Dashboard | ⚪ |
+| 7 | Dashboard | ✅ done 2026-12-14 |
 | 8 | GKE | ⚪ |
 | 9 | Polish | ⚪ |
 
@@ -554,4 +554,69 @@ make cost
 ### Next
 Phase 7: dashboard. Next.js UI with jobs, a live frame grid, and cost and carbon views
 built on `GET /jobs`, `/jobs/{id}` and `/jobs/{id}/cost`.
+
+---
+
+## Phase 7: Web UI (2026-12-14)
+
+### Built
+- `ui/`: Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS v4,
+  TanStack Query, Recharts. Packages pinned exactly; pnpm lockfile committed.
+  - `/`: jobs list (status, progress bar, time) + "New job" form (scene
+    dropdown, frame range, samples).
+  - `/jobs/[id]`: live frame grid (colour per status, PNG thumbnail when done,
+    retry badge, node name), cost and carbon panel (6 stats, spot vs on-demand,
+    Mumbai vs Finland CO2, cost per frame chart kept vs wasted), and an "Open trace
+    in Grafana" link (TraceQL on `job.id`).
+- **Backend-for-frontend:** `src/app/api/[...path]/route.ts` forwards an allowlist
+  to `http://api:8000`. `/metrics` and `/readyz` are not reachable from the browser.
+- **API 0.6.0:** `GET /scenes`, and `GET /jobs/{id}/frames/{n}/image` (streams the
+  PNG from SeaweedFS, `Cache-Control: immutable`). `GET /jobs/{id}/cost` now has
+  a typed response model. Read-only S3 credentials were added to the API.
+- **Contract:** `make api-types` exports `app.openapi()` from the Python code and
+  generates `ui/src/lib/schema.d.ts`. A changed API field breaks `pnpm build`.
+- Image `reelfarm-ui:0.1.0` (Next.js standalone, Node 24.24 slim, non-root,
+  read-only root filesystem), Deployment + Service on the on-demand node.
+  `make ui` port-forwards it to `localhost:3001`.
+- ADR 0009.
+
+### Demo
+```
+make ui      # open http://localhost:3001, click Render, watch the grid fill in
+```
+
+### Verified
+- Submitted a 12-frame job from the form. The page redirected to the job; 3 frames
+  started rendering (worker2/worker3) within 10 s; the grid filled live and the job
+  finished in 53 s. Thumbnails, cost ($0.00141, 39.8% spot saving, 0.249 g CO2e)
+  and chart all render.
+- Chaos job: frame 2 shows a retry badge (2 attempts); the cost panel shows
+  "1 killed, estimated".
+- The BFF returns 404 for `/api/metrics`. Scenes and jobs pass through.
+- The "Open trace" TraceQL query finds the job's trace in Tempo (`POST /jobs`).
+- `pnpm build` and `tsc` are clean; 20 API tests pass.
+
+### Learned
+- **One field, two meanings.** The worker stores `output_key` as
+  `bucket/key`, and the new image endpoint first used it as a bare key (500,
+  NoSuchKey). Unit tests passed because nothing read S3 that way before. There is
+  now a test for it. A clearer schema would store bucket and key separately.
+- **BFF = an API gateway in miniature.** Same idea as a Kubernetes Ingress
+  with path rules, but in app code: an allowlist decides what the browser can reach.
+- **Poll only while something changes.** The `refetchInterval` function returns
+  `false` once a job is done, so an idle UI makes no requests.
+- **The API is the contract.** OpenAPI → TypeScript is the frontend version
+  of the Postgres migrations: one source of truth, checked at build time.
+
+### Known limits (fix later)
+- No login (local only). Phase 8 decides: IAP or a private Ingress on GKE.
+- Polling, not push. Server-Sent Events are the upgrade.
+- Thumbnails are full PNGs (about 470 KB each); a thumbnail size would cut that 20×.
+- No UI tests yet (Playwright would cover submit → done).
+- The Grafana link assumes `make grafana` on `localhost:3000` (`GRAFANA_URL`).
+
+### Next
+Phase 8: GKE. Terraform for the cluster (spot node pool, min 0), Artifact
+Registry, CI that builds the three images; the full demo in the cloud, then
+`terraform destroy`.
 

@@ -1,4 +1,4 @@
-.PHONY: up down status render-one deploy submit-job watch chaos grafana dashboard cost
+.PHONY: up down status render-one deploy submit-job watch chaos grafana dashboard cost ui api-types
 
 up:      ## Create the kind cluster, storage, NATS, Postgres and KEDA
 	./scripts/cluster-up.sh
@@ -35,3 +35,10 @@ dashboard:   ## Regenerate the Grafana dashboard ConfigMap from gen_dashboard.py
 
 cost:        ## Phase 6: cost, spot savings and CO2 for a job (JOB=<id>, default newest)
 	./scripts/cost.sh $(JOB)
+
+ui:          ## Phase 7: open the web UI on http://localhost:3001
+	@echo "ReelFarm UI on http://localhost:3001 (Ctrl-C to stop)"
+	kubectl -n reelfarm port-forward svc/ui 3001:3001
+
+api-types:   ## Regenerate ui/openapi.json and the UI's TypeScript types from the API code
+	./scripts/gen-api-types.sh

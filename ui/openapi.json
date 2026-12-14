@@ -1,0 +1,975 @@
+{
+ "openapi": "3.1.0",
+ "info": {
+  "title": "ReelFarm",
+  "version": "0.6.0"
+ },
+ "paths": {
+  "/jobs": {
+   "post": {
+    "summary": "Create Job",
+    "operationId": "create_job_jobs_post",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/JobIn"
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/JobOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "get": {
+    "summary": "List Jobs",
+    "operationId": "list_jobs_jobs_get",
+    "parameters": [
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "default": 20,
+       "title": "Limit"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/JobOut"
+         },
+         "title": "Response List Jobs Jobs Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/jobs/{job_id}": {
+   "get": {
+    "summary": "Get Job",
+    "operationId": "get_job_jobs__job_id__get",
+    "parameters": [
+     {
+      "name": "job_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid",
+       "title": "Job Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/JobOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/jobs/{job_id}/attempts": {
+   "get": {
+    "summary": "Get Attempts",
+    "operationId": "get_attempts_jobs__job_id__attempts_get",
+    "parameters": [
+     {
+      "name": "job_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid",
+       "title": "Job Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/AttemptOut"
+         },
+         "title": "Response Get Attempts Jobs  Job Id  Attempts Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/jobs/{job_id}/cost": {
+   "get": {
+    "summary": "Get Cost",
+    "operationId": "get_cost_jobs__job_id__cost_get",
+    "parameters": [
+     {
+      "name": "job_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid",
+       "title": "Job Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/JobCost"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/jobs/{job_id}/frames/{frame}/image": {
+   "get": {
+    "summary": "Get Frame Image",
+    "operationId": "get_frame_image_jobs__job_id__frames__frame__image_get",
+    "parameters": [
+     {
+      "name": "job_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid",
+       "title": "Job Id"
+      }
+     },
+     {
+      "name": "frame",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer",
+       "title": "Frame"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/scenes": {
+   "get": {
+    "summary": "List Scenes",
+    "operationId": "list_scenes_scenes_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/SceneOut"
+         },
+         "type": "array",
+         "title": "Response List Scenes Scenes Get"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/healthz": {
+   "get": {
+    "summary": "Healthz",
+    "operationId": "healthz_healthz_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "type": "object",
+         "title": "Response Healthz Healthz Get"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/readyz": {
+   "get": {
+    "summary": "Readyz",
+    "operationId": "readyz_readyz_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "type": "object",
+         "title": "Response Readyz Readyz Get"
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "components": {
+  "schemas": {
+   "AttemptOut": {
+    "properties": {
+     "frame": {
+      "type": "integer",
+      "title": "Frame"
+     },
+     "attempt": {
+      "type": "integer",
+      "title": "Attempt"
+     },
+     "status": {
+      "type": "string",
+      "title": "Status"
+     },
+     "counted": {
+      "type": "boolean",
+      "title": "Counted"
+     },
+     "node": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Node"
+     },
+     "pod": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Pod"
+     },
+     "wall_seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Wall Seconds"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
+     },
+     "started_at": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Started At"
+     },
+     "finished_at": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Finished At"
+     },
+     "pool": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Pool"
+     },
+     "cost_usd": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cost Usd"
+     },
+     "co2_g": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Co2 G"
+     }
+    },
+    "type": "object",
+    "required": [
+     "frame",
+     "attempt",
+     "status",
+     "counted",
+     "node",
+     "pod",
+     "wall_seconds",
+     "error",
+     "started_at",
+     "finished_at",
+     "pool",
+     "cost_usd",
+     "co2_g"
+    ],
+    "title": "AttemptOut"
+   },
+   "CostModelInfo": {
+    "properties": {
+     "as_of": {
+      "type": "string",
+      "title": "As Of"
+     },
+     "region": {
+      "type": "string",
+      "title": "Region"
+     },
+     "clean_region": {
+      "type": "string",
+      "title": "Clean Region"
+     },
+     "grid_g_per_kwh": {
+      "additionalProperties": {
+       "type": "number"
+      },
+      "type": "object",
+      "title": "Grid G Per Kwh"
+     },
+     "methodology": {
+      "type": "string",
+      "title": "Methodology"
+     }
+    },
+    "type": "object",
+    "required": [
+     "as_of",
+     "region",
+     "clean_region",
+     "grid_g_per_kwh",
+     "methodology"
+    ],
+    "title": "CostModelInfo"
+   },
+   "FrameCost": {
+    "properties": {
+     "frame": {
+      "type": "integer",
+      "title": "Frame"
+     },
+     "attempts": {
+      "type": "integer",
+      "title": "Attempts"
+     },
+     "node": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Node"
+     },
+     "pool": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Pool"
+     },
+     "cost_usd": {
+      "type": "number",
+      "title": "Cost Usd"
+     },
+     "wasted_usd": {
+      "type": "number",
+      "title": "Wasted Usd"
+     },
+     "energy_wh": {
+      "type": "number",
+      "title": "Energy Wh"
+     },
+     "co2_g": {
+      "type": "number",
+      "title": "Co2 G"
+     }
+    },
+    "type": "object",
+    "required": [
+     "frame",
+     "attempts",
+     "node",
+     "pool",
+     "cost_usd",
+     "wasted_usd",
+     "energy_wh",
+     "co2_g"
+    ],
+    "title": "FrameCost"
+   },
+   "FrameOut": {
+    "properties": {
+     "frame": {
+      "type": "integer",
+      "title": "Frame"
+     },
+     "status": {
+      "type": "string",
+      "title": "Status"
+     },
+     "attempts": {
+      "type": "integer",
+      "title": "Attempts"
+     },
+     "node": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Node"
+     },
+     "wall_seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Wall Seconds"
+     },
+     "cpu_seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cpu Seconds"
+     },
+     "output_key": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Output Key"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
+     }
+    },
+    "type": "object",
+    "required": [
+     "frame",
+     "status",
+     "attempts",
+     "node",
+     "wall_seconds",
+     "cpu_seconds",
+     "output_key",
+     "error"
+    ],
+    "title": "FrameOut"
+   },
+   "HTTPValidationError": {
+    "properties": {
+     "detail": {
+      "items": {
+       "$ref": "#/components/schemas/ValidationError"
+      },
+      "type": "array",
+      "title": "Detail"
+     }
+    },
+    "type": "object",
+    "title": "HTTPValidationError"
+   },
+   "JobCost": {
+    "properties": {
+     "job_id": {
+      "type": "string",
+      "title": "Job Id"
+     },
+     "frames_done": {
+      "type": "integer",
+      "title": "Frames Done"
+     },
+     "total_usd": {
+      "type": "number",
+      "title": "Total Usd"
+     },
+     "kept_usd": {
+      "type": "number",
+      "title": "Kept Usd"
+     },
+     "wasted_usd": {
+      "type": "number",
+      "title": "Wasted Usd"
+     },
+     "on_demand_usd": {
+      "type": "number",
+      "title": "On Demand Usd"
+     },
+     "spot_savings_usd": {
+      "type": "number",
+      "title": "Spot Savings Usd"
+     },
+     "spot_savings_pct": {
+      "type": "number",
+      "title": "Spot Savings Pct"
+     },
+     "usd_per_frame": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Usd Per Frame"
+     },
+     "energy_wh": {
+      "type": "number",
+      "title": "Energy Wh"
+     },
+     "co2_g": {
+      "type": "number",
+      "title": "Co2 G"
+     },
+     "co2_g_per_frame": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Co2 G Per Frame"
+     },
+     "co2_g_in_clean_region": {
+      "type": "number",
+      "title": "Co2 G In Clean Region"
+     },
+     "estimated_attempts": {
+      "type": "integer",
+      "title": "Estimated Attempts"
+     },
+     "by_pool": {
+      "additionalProperties": {
+       "$ref": "#/components/schemas/PoolCost"
+      },
+      "type": "object",
+      "title": "By Pool"
+     },
+     "model": {
+      "$ref": "#/components/schemas/CostModelInfo"
+     },
+     "frames": {
+      "items": {
+       "$ref": "#/components/schemas/FrameCost"
+      },
+      "type": "array",
+      "title": "Frames"
+     }
+    },
+    "type": "object",
+    "required": [
+     "job_id",
+     "frames_done",
+     "total_usd",
+     "kept_usd",
+     "wasted_usd",
+     "on_demand_usd",
+     "spot_savings_usd",
+     "spot_savings_pct",
+     "usd_per_frame",
+     "energy_wh",
+     "co2_g",
+     "co2_g_per_frame",
+     "co2_g_in_clean_region",
+     "estimated_attempts",
+     "by_pool",
+     "model",
+     "frames"
+    ],
+    "title": "JobCost"
+   },
+   "JobIn": {
+    "properties": {
+     "scene": {
+      "type": "string",
+      "title": "Scene",
+      "description": "key in the scenes bucket",
+      "examples": [
+       "demo-c3.blend"
+      ]
+     },
+     "frame_start": {
+      "type": "integer",
+      "minimum": 1.0,
+      "title": "Frame Start",
+      "default": 1
+     },
+     "frame_end": {
+      "type": "integer",
+      "minimum": 1.0,
+      "title": "Frame End"
+     },
+     "samples": {
+      "type": "integer",
+      "maximum": 4096.0,
+      "minimum": 1.0,
+      "title": "Samples",
+      "default": 16
+     }
+    },
+    "type": "object",
+    "required": [
+     "scene",
+     "frame_end"
+    ],
+    "title": "JobIn"
+   },
+   "JobOut": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "format": "uuid",
+      "title": "Id"
+     },
+     "scene": {
+      "type": "string",
+      "title": "Scene"
+     },
+     "frame_start": {
+      "type": "integer",
+      "title": "Frame Start"
+     },
+     "frame_end": {
+      "type": "integer",
+      "title": "Frame End"
+     },
+     "samples": {
+      "type": "integer",
+      "title": "Samples"
+     },
+     "status": {
+      "type": "string",
+      "title": "Status"
+     },
+     "progress": {
+      "additionalProperties": {
+       "type": "integer"
+      },
+      "type": "object",
+      "title": "Progress"
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Created At"
+     },
+     "started_at": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Started At"
+     },
+     "finished_at": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Finished At"
+     },
+     "frames": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/FrameOut"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Frames"
+     }
+    },
+    "type": "object",
+    "required": [
+     "id",
+     "scene",
+     "frame_start",
+     "frame_end",
+     "samples",
+     "status",
+     "progress",
+     "created_at",
+     "started_at",
+     "finished_at"
+    ],
+    "title": "JobOut"
+   },
+   "PoolCost": {
+    "properties": {
+     "attempts": {
+      "type": "integer",
+      "title": "Attempts"
+     },
+     "cost_usd": {
+      "type": "number",
+      "title": "Cost Usd"
+     }
+    },
+    "type": "object",
+    "required": [
+     "attempts",
+     "cost_usd"
+    ],
+    "title": "PoolCost"
+   },
+   "SceneOut": {
+    "properties": {
+     "key": {
+      "type": "string",
+      "title": "Key"
+     },
+     "size": {
+      "type": "integer",
+      "title": "Size"
+     }
+    },
+    "type": "object",
+    "required": [
+     "key",
+     "size"
+    ],
+    "title": "SceneOut"
+   },
+   "ValidationError": {
+    "properties": {
+     "loc": {
+      "items": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "integer"
+        }
+       ]
+      },
+      "type": "array",
+      "title": "Location"
+     },
+     "msg": {
+      "type": "string",
+      "title": "Message"
+     },
+     "type": {
+      "type": "string",
+      "title": "Error Type"
+     },
+     "input": {
+      "title": "Input"
+     },
+     "ctx": {
+      "type": "object",
+      "title": "Context"
+     }
+    },
+    "type": "object",
+    "required": [
+     "loc",
+     "msg",
+     "type"
+    ],
+    "title": "ValidationError"
+   }
+  }
+ }
+}

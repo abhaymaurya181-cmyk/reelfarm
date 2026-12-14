@@ -5,6 +5,8 @@ GET  /jobs        list jobs with progress
 GET  /jobs/{id}   one job with every frame
 GET  /jobs/{id}/attempts  every delivery of every frame, incl. wasted re-renders
 GET  /jobs/{id}/cost      cost, spot savings, energy and CO2 (docs/METHODOLOGY.md)
+GET  /jobs/{id}/frames/{n}/image  the rendered PNG (streamed from S3)
+GET  /scenes              .blend files you can render
 GET  /metrics     Prometheus metrics
 """
 
@@ -15,12 +17,12 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 
 import nats
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Response
 from prometheus_client import make_asgi_app
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import func, select, text
 
-from . import cost_report, metrics, queue, tracing
+from . import cost_report, metrics, queue, storage, tracing
 from .config import settings
 from .db import Session, engine
 from .models import Attempt, Frame, Job
@@ -43,7 +45,7 @@ async def lifespan(app: FastAPI):
     await engine.dispose()
 
 
-app = FastAPI(title="ReelFarm", version="0.5.0", lifespan=lifespan)
+app = FastAPI(title="ReelFarm", version="0.6.0", lifespan=lifespan)
 app.mount("/metrics", make_asgi_app())
 tracing.setup(app, engine)
 
@@ -173,13 +175,79 @@ async def get_attempts(job_id: uuid.UUID) -> list[AttemptOut]:
     return [AttemptOut.model_validate(r) for r in rows]
 
 
-@app.get("/jobs/{job_id}/cost")
+class FrameCost(BaseModel):
+    frame: int
+    attempts: int
+    node: str | None
+    pool: str | None
+    cost_usd: float
+    wasted_usd: float
+    energy_wh: float
+    co2_g: float
+
+
+class CostModelInfo(BaseModel):
+    as_of: str
+    region: str
+    clean_region: str
+    grid_g_per_kwh: dict[str, float]
+    methodology: str
+
+
+class PoolCost(BaseModel):
+    attempts: int
+    cost_usd: float
+
+
+class JobCost(BaseModel):
+    job_id: str
+    frames_done: int
+    total_usd: float
+    kept_usd: float
+    wasted_usd: float
+    on_demand_usd: float
+    spot_savings_usd: float
+    spot_savings_pct: float
+    usd_per_frame: float | None
+    energy_wh: float
+    co2_g: float
+    co2_g_per_frame: float | None
+    co2_g_in_clean_region: float
+    estimated_attempts: int
+    by_pool: dict[str, PoolCost]
+    model: CostModelInfo
+    frames: list[FrameCost]
+
+
+@app.get("/jobs/{job_id}/cost", response_model=JobCost)
 async def get_cost(job_id: uuid.UUID) -> dict:
     async with Session() as session:
         if await session.get(Job, job_id) is None:
             raise HTTPException(404, "job not found")
         rows = (await session.scalars(select(Attempt).where(Attempt.job_id == job_id))).all()
     return {"job_id": str(job_id), **cost_report.build(list(rows))}
+
+
+@app.get("/jobs/{job_id}/frames/{frame}/image")
+async def get_frame_image(job_id: uuid.UUID, frame: int) -> Response:
+    async with Session() as session:
+        row = await session.get(Frame, (job_id, frame))
+    if row is None or row.status != "done" or not row.output_key:
+        raise HTTPException(404, "frame not rendered")
+    body = await asyncio.to_thread(storage.read_frame, row.output_key)
+    # The output key is fixed per frame and "done" is final, so the image never changes.
+    return Response(body, media_type="image/png",
+                    headers={"Cache-Control": "public, max-age=31536000, immutable"})
+
+
+class SceneOut(BaseModel):
+    key: str
+    size: int
+
+
+@app.get("/scenes", response_model=list[SceneOut])
+async def list_scenes() -> list[SceneOut]:
+    return [SceneOut(**s) for s in await asyncio.to_thread(storage.list_scenes)]
 
 
 @app.get("/healthz")

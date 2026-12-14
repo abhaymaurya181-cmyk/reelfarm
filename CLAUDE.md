@@ -41,8 +41,8 @@ real production engineering, not a tutorial.
 | Object storage | S3 API: SeaweedFS locally, GCS on GKE |
 | Renderer | Blender (CLI, CPU) |
 | Observability | kube-prometheus-stack (Prometheus, Grafana); OpenTelemetry → Collector → Tempo for traces |
-| Cost / carbon | Own per-frame calculation, cross-checked with OpenCost |
-| UI | Next.js + TypeScript |
+| Cost / carbon | Own per-frame calculation (`costmodel.toml`, docs/METHODOLOGY.md) |
+| UI | Next.js + TypeScript, Tailwind, TanStack Query, Recharts; backend-for-frontend proxy |
 | Cloud + IaC | GKE Standard with a spot node pool (min 0), Terraform |
 | Policy | Kyverno |
 
@@ -72,6 +72,10 @@ real production engineering, not a tutorial.
   (pure, tested).
 - Nodes carry GKE's own labels (`topology.kubernetes.io/region` too); workers
   read them at start-up, so pricing works the same on kind and GKE.
+- UI: the browser only calls `/api/*` on the UI. New API calls must be added to
+  the allowlist in `ui/src/app/api/[...path]/route.ts` on purpose. After any API
+  model change run `make api-types` and commit `openapi.json` + `schema.d.ts`.
+- UI packages are pinned exactly (no `^`); pnpm with a committed lockfile.
 
 ## Commands
 
@@ -86,6 +90,8 @@ make chaos       # Phase 4 demo: 5 failure scenarios, each must PASS
 make grafana     # Phase 5: Grafana on http://localhost:3000 (password in .env)
 make dashboard   # regenerate the dashboard ConfigMap from gen_dashboard.py and apply
 make cost        # Phase 6: cost, spot savings and CO2 for the newest job (JOB=<id> for another)
+make ui          # Phase 7: web UI on http://localhost:3001
+make api-types   # after changing API models: regenerate ui/openapi.json + TypeScript types
 make down     # delete the cluster
 ```
 
@@ -94,6 +100,7 @@ make down     # delete the cluster
 ```
 api/            job API: FastAPI, SQLAlchemy, Alembic migrations, event recorder
 worker/         render worker image: Blender + Python wrapper, queue worker, scene generator
+ui/             web UI: Next.js app (src/app), BFF proxy (src/app/api), generated API types (src/lib/schema.d.ts)
 infra/helm/     Helm values for NATS, CloudNativePG, KEDA and kube-prometheus-stack
 infra/k8s/monitoring/  ServiceMonitor/PodMonitor + dashboard as code (gen_dashboard.py)
                 (Helm values for Tempo and the OTel Collector are in infra/helm/)

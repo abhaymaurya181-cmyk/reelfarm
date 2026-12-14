@@ -9,3 +9,5 @@ node_modules/
 *.tfstate.*
 .terraform/
 /output/
+next-env.d.ts
+*.tsbuildinfo

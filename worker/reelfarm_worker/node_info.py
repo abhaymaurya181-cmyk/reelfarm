@@ -14,6 +14,7 @@ on-demand in the default region, so cost is never under-reported.
 import json
 import os
 import ssl
+import urllib.parse
 import urllib.request
 
 from .log import event
@@ -22,15 +23,7 @@ SA = "/var/run/secrets/kubernetes.io/serviceaccount"
 
 
 def _node_labels(name: str) -> dict:
-    host = os.environ["KUBERNETES_SERVICE_HOST"]
-    port = os.environ.get("KUBERNETES_SERVICE_PORT", "443")
-    with open(f"{SA}/token") as f:
-        token = f.read().strip()
-    ctx = ssl.create_default_context(cafile=f"{SA}/ca.crt")
-    req = urllib.request.Request(f"https://{host}:{port}/api/v1/nodes/{name}",
-                                 headers={"Authorization": f"Bearer {token}"})
-    with urllib.request.urlopen(req, context=ctx, timeout=5) as r:
-        return json.load(r)["metadata"].get("labels", {})
+    return _k8s_get(f"/api/v1/nodes/{name}")["metadata"].get("labels", {})
 
 
 def lookup() -> dict:
@@ -54,3 +47,32 @@ def lookup() -> dict:
         info["region"] = r
     event("node_info", node=node, **info)
     return info
+
+
+def _k8s_get(path: str) -> dict:
+    host = os.environ["KUBERNETES_SERVICE_HOST"]
+    port = os.environ.get("KUBERNETES_SERVICE_PORT", "443")
+    with open(f"{SA}/token") as f:
+        token = f.read().strip()
+    ctx = ssl.create_default_context(cafile=f"{SA}/ca.crt")
+    req = urllib.request.Request(f"https://{host}:{port}{path}", headers={"Authorization": f"Bearer {token}"})
+    with urllib.request.urlopen(req, context=ctx, timeout=5) as r:
+        return json.load(r)
+
+
+def workers_on_node() -> int | None:
+    """Running worker pods on this pod's node, itself included (GKE: the CPU
+    sharing cap, see queue_worker.sample_sharing). None if unknown (RBAC: list
+    pods in our namespace)."""
+    node = os.environ.get("NODE_NAME")
+    if not node:
+        return None
+    with open(f"{SA}/namespace") as f:
+        ns = f.read().strip()
+    fields = f"status.phase=Running,spec.nodeName={node}"
+    query = urllib.parse.urlencode({"labelSelector": "app.kubernetes.io/name=worker", "fieldSelector": fields})
+    try:
+        return len(_k8s_get(f"/api/v1/namespaces/{ns}/pods?{query}")["items"])
+    except Exception as e:
+        event("sharing_lookup_failed", error=str(e)[:200])
+        return None

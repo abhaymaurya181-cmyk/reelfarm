@@ -290,6 +290,12 @@ export interface components {
              * @default 16
              */
             samples: number;
+            /**
+             * Resolution Pct
+             * @description percent of the scene's resolution
+             * @default 100
+             */
+            resolution_pct: number;
         };
         /** JobOut */
         JobOut: {
@@ -306,6 +312,8 @@ export interface components {
             frame_end: number;
             /** Samples */
             samples: number;
+            /** Resolution Pct */
+            resolution_pct: number;
             /** Status */
             status: string;
             /** Progress */
@@ -337,6 +345,10 @@ export interface components {
             key: string;
             /** Size */
             size: number;
+            /** Features */
+            features?: {
+                [key: string]: unknown;
+            } | null;
         };
         /** ValidationError */
         ValidationError: {

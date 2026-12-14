@@ -29,6 +29,7 @@ export function NewJobForm() {
       frame_start: Number(f.get("frame_start")),
       frame_end: Number(f.get("frame_end")),
       samples: Number(f.get("samples")),
+      resolution_pct: Number(f.get("resolution_pct")),
     };
     submit.mutate(body);
   }
@@ -60,10 +61,20 @@ export function NewJobForm() {
               <input name="frame_end" type="number" min={1} defaultValue={12} className={field} required />
             </label>
           </div>
-          <label className="block text-sm">
-            Samples <span className="text-zinc-500">(quality; more = slower)</span>
-            <input name="samples" type="number" min={1} max={4096} defaultValue={16} className={field} required />
-          </label>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block text-sm">
+              Samples <span className="text-zinc-500">(quality)</span>
+              <input name="samples" type="number" min={1} max={4096} defaultValue={16} className={field} required />
+            </label>
+            <label className="block text-sm">
+              Resolution
+              <select name="resolution_pct" defaultValue="100" className={field}>
+                <option value="100">100% (final)</option>
+                <option value="50">50%</option>
+                <option value="25">25% (preview)</option>
+              </select>
+            </label>
+          </div>
           <Button type="submit" className="w-full" disabled={submit.isPending || !scenes.data?.length}>
             <Play className="size-4" aria-hidden />
             {submit.isPending ? "Submitting…" : "Render"}

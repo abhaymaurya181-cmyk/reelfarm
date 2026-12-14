@@ -60,9 +60,10 @@ async def ensure_streams(js: JetStreamContext) -> None:
 
 
 async def publish_frames(js: JetStreamContext, job_id: str, scene_key: str,
-                         samples: int, frames: range) -> None:
+                         samples: int, frames: range, resolution_pct: int = 100) -> None:
     for f in frames:
-        body = {"job_id": job_id, "frame": f, "scene_key": scene_key, "samples": samples}
+        body = {"job_id": job_id, "frame": f, "scene_key": scene_key, "samples": samples,
+                "resolution_pct": resolution_pct}
         # One span per frame: the worker's spans for this frame hang under it.
         with tracing.tracer.start_as_current_span(
             "nats.publish", kind=SpanKind.PRODUCER,

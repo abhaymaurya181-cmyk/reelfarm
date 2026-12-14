@@ -13,3 +13,11 @@ configMapGenerator:
       - S3_ENDPOINT=http://seaweedfs:8333
       - SCENES_BUCKET=scenes
       - FRAMES_BUCKET=frames
+patches:
+  # All kind "nodes" share one machine's CPU, so a worker competes with every
+  # other worker, not just those on its node (render-time model feature).
+  - target: { kind: Deployment, name: worker }
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: { name: CPU_SHARING_SCOPE, value: cluster }

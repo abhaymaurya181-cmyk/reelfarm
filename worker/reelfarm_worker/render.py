@@ -23,13 +23,15 @@ def fetch_scene(store: storage.Store, key: str) -> Path:
 
 
 def render_and_upload(store: storage.Store, job_id: str, scene_key: str, frame: int, work_dir: Path,
-                      samples: int | None = None, attempt: int = 1) -> dict:
+                      samples: int | None = None, attempt: int = 1,
+                      resolution_pct: int | None = None) -> dict:
     with tracer.start_as_current_span("scene.fetch", attributes={"scene": scene_key}):
         scene = fetch_scene(store, scene_key)
     started = now()
     with tracer.start_as_current_span("blender.render", attributes={
-        "frame": frame, "samples": samples or 0, "threads": blender.threads()}) as span:
-        png, result = blender.render_frame(scene, work_dir, frame, samples)
+        "frame": frame, "samples": samples or 0, "resolution_pct": resolution_pct or 100,
+        "threads": blender.threads()}) as span:
+        png, result = blender.render_frame(scene, work_dir, frame, samples, resolution_pct)
         span.set_attribute("cpu_seconds", result.cpu_seconds or 0)
     prefix = f"jobs/{job_id}"
     record = {
@@ -37,6 +39,7 @@ def render_and_upload(store: storage.Store, job_id: str, scene_key: str, frame: 
         "frame": frame,
         "scene": scene_key,
         "samples": samples,
+        "resolution_pct": resolution_pct,
         "attempt": attempt,
         "node": os.environ.get("NODE_NAME", "unknown"),
         "pod": os.environ.get("POD_NAME", "unknown"),

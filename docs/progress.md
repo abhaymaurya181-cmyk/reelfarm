@@ -13,6 +13,9 @@
 | 7 | Dashboard | ✅ done 2026-12-14 |
 | 8 | GKE | ✅ done 2026-12-14 |
 | 9 | Polish | ✅ done 2026-12-14 |
+| ML-1 | Render-time model: data | ✅ done 2026-12-14 |
+| ML-2 | Render-time model: training + MLflow | ⚪ |
+| ML-3 | Render-time model: serving + monitoring | ⚪ |
 
 ---
 
@@ -765,4 +768,52 @@ every frame exactly once     PASS
 - The demo kills a kind node and restarts it; on GKE a lost node is replaced,
   not restarted. `make gke-submit` shows the GKE side.
 - The video is from kind; a GKE recording would need the cluster up (~$0.16/h).
+
+---
+
+## ML-1: Render-time model, training data (2026-12-14)
+
+### Built
+- **Scene features.** `generate.py` writes `<scene>.json` next to the `.blend`
+  (objects, triangles, vertices, lights, materials, metallic materials,
+  resolution). The API freezes it on each job (`jobs.scene_features`, migration
+  0004) and returns it from `GET /scenes`.
+- **Resolution setting.** `resolution_pct` (10–100%, default 100) from the API to
+  Blender, plus a Resolution choice in the New job form (migration 0005). Added
+  because geometry turned out to barely matter (see Learned).
+- **CPU sharing per attempt.** While a frame renders, the worker samples every 3 s
+  how many frames are rendering at once (JetStream "ack pending"; on GKE capped
+  by the worker pods on its node) and sends the mean with "done"
+  (`attempts.sharing_workers`). On kind, `CPU_SHARING_SCOPE=cluster`.
+- **`make sweep`**: 20 scenes (complexity 1–10 × 2 seeds) × samples 8–64 ×
+  resolution 25/50/100%, 3 frames per job, in waves of 1–12 jobs so the load varies.
+  These are ordinary jobs through the normal farm.
+- **`make dataset`**: `ml/data/renders.csv`, one row per kept frame: features known
+  before rendering + wall and CPU seconds. Committed as a snapshot.
+- API and worker 0.8.0, UI 0.2.0. ADR 0011.
+
+### Verified
+- 684 frames from 228 jobs, 20 scenes (the sweep was stopped at ~94% when the
+  session restarted; every submitted job finished). sha256 `f50ff8b587b9`.
+- A 25% job renders 160×90 PNGs; the form submits a resolution; `make e2e` passes.
+- Seconds per sample: 0.20 at 25%, 0.32 at 50%, 0.87 at 100% resolution. CPU sharing
+  ranges 1–6 frames at once.
+- 24 API tests pass (2 new: features read next to the scene; a scene without
+  features still renders).
+
+### Learned
+- **Geometry barely matters for Cycles here.** Complexity 1 → 10 (98 → 2.5 M
+  triangles) took a frame from 7 s to 13 s; samples and pixels dominate. A
+  dataset that only varied complexity would have taught the model almost nothing.
+- **Measure what competes, not what exists.** The first sharing feature counted
+  running worker pods. KEDA keeps idle pods for 60 s, so 564 of 743 frames said
+  "6" even when rendering alone. Those values were set to NULL and the sweep run
+  again with in-flight frames from JetStream.
+- **Fixed cost per frame.** 25% resolution has 1/16 of the pixels but only
+  ~1/4.5 of the time: Blender start-up, scene load and upload don't shrink. The
+  model has to learn that intercept.
+
+### Next
+ML-2: MLflow in the cluster, training as a Kubernetes Job, baseline vs gradient
+boosting, and a gate that promotes a model only if it wins on unseen scenes.
 

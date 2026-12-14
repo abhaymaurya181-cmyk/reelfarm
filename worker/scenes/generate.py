@@ -8,6 +8,7 @@ The same complexity + seed always gives the same scene.
 """
 
 import argparse
+import json
 import math
 import random
 import sys
@@ -127,13 +128,48 @@ def build(args):
     scene.render.resolution_percentage = 100
     scene.render.image_settings.file_format = "PNG"
 
-    # Record what we built, for the render-time predictor later
-    scene["reelfarm_complexity"] = args.complexity
-    scene["reelfarm_seed"] = args.seed
-    scene["reelfarm_objects"] = side * side
-
     bpy.ops.wm.save_as_mainfile(filepath=args.out, compress=True)
-    print(f"REELFARM_SCENE objects={side * side} detail={detail} out={args.out}")
+
+    # What we built, for the render-time predictor: written next to the .blend
+    # (scene.blend -> scene.json) and stored with every job that renders it.
+    feats = features(scene, args, detail)
+    with open(args.out.removesuffix(".blend") + ".json", "w") as f:
+        json.dump(feats, f, indent=2)
+    print(f"REELFARM_SCENE {json.dumps(feats)}")
+
+
+def features(scene, args, detail):
+    """Facts about the scene a model can use before anything is rendered."""
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    meshes = [o for o in scene.objects if o.type == "MESH"]
+    triangles = vertices = 0
+    for o in meshes:
+        mesh = o.evaluated_get(depsgraph).to_mesh()
+        mesh.calc_loop_triangles()
+        triangles += len(mesh.loop_triangles)
+        vertices += len(mesh.vertices)
+        o.evaluated_get(depsgraph).to_mesh_clear()
+    used = {s.material.name for o in meshes for s in o.material_slots if s.material}
+    metallic = sum(
+        1 for name in used
+        if node_tree_of(bpy.data.materials[name]).nodes["Principled BSDF"].inputs["Metallic"].default_value > 0.5
+    )
+    return {
+        "generator": 1,  # bump when the scene recipe changes
+        "complexity": args.complexity,
+        "seed": args.seed,
+        "frames": args.frames,
+        "default_samples": args.samples,
+        "resolution_x": scene.render.resolution_x,
+        "resolution_y": scene.render.resolution_y,
+        "objects": len(meshes),
+        "triangles": triangles,
+        "vertices": vertices,
+        "mesh_detail": detail,
+        "lights": sum(1 for o in scene.objects if o.type == "LIGHT"),
+        "materials": len(used),
+        "metallic_materials": metallic,
+    }
 
 
 if __name__ == "__main__":

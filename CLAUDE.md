@@ -79,6 +79,9 @@ real production engineering, not a tutorial.
   Don't edit a script while it is running: bash reads it as it goes.
 - After a UI change, re-run `make e2e`; after a visible change, `make record-demo`
   and commit the new `docs/demo/` files.
+- ML (ADR 0011): model features must be known before rendering. Scene facts come
+  from `<scene>.json` (written by generate.py, frozen on the job); bump
+  `generator` in it when the scene recipe changes. Split train/test by scene.
 - Storage goes through `storage.py` (`Store`), never a direct boto3/GCS call.
   `STORAGE_BACKEND` picks s3 (kind) or gcs (GKE).
 - Manifests are Kustomize: shared things in `infra/k8s`, environment-only
@@ -107,6 +110,8 @@ make api-types   # after changing API models: regenerate ui/openapi.json + TypeS
 make demo        # Phase 9: definition of done: 100 frames, node killed, back to 0, cost (PASS/FAIL)
 make e2e         # Playwright smoke test against make ui
 make record-demo # re-record docs/demo/demo.{mp4,gif} (Playwright + demo.sh + ffmpeg)
+make sweep       # ML-1: varied scenes/samples/resolution/load through the farm (~40 min)
+make dataset     # ML-1: export ml/data/renders.csv (training table) + summary
 make down     # delete the cluster
 # GKE (Phase 8): uses the gcloud configuration "reelfarm" and ~/.kube/reelfarm-gke only
 make gke-bootstrap  # project, state bucket, terraform.tfvars

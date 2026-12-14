@@ -28,7 +28,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: worker
-          image: reelfarm-worker:0.7.0
+          image: reelfarm-worker:0.8.0
           imagePullPolicy: IfNotPresent
           args: [render-frame, --scene, demo-c3.blend, --frame, "1", --job-id, phase1-demo]
           envFrom:  # same storage settings as the workers (see infra/overlays/)

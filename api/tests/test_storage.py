@@ -45,3 +45,28 @@ def test_read_frame_gcs(monkeypatch):
     monkeypatch.setattr(storage, "_gcs", lambda: fake)
     assert storage.read_frame("rf-frames/jobs/abc/frame_0001.png") == b"png"
     assert fake.calls == [("rf-frames", "jobs/abc/frame_0001.png")]
+
+
+def test_scene_features_read_next_to_the_scene(monkeypatch):
+    class S3:
+        calls = []
+
+        def get_object(self, Bucket, Key):
+            self.calls.append((Bucket, Key))
+            return {"Body": io.BytesIO(b'{"complexity": 3, "triangles": 51200}')}
+
+    fake = S3()
+    monkeypatch.setenv("STORAGE_BACKEND", "s3")
+    monkeypatch.setattr(storage, "_s3", lambda: fake)
+    assert storage.scene_features("demo-c3.blend") == {"complexity": 3, "triangles": 51200}
+    assert fake.calls == [(storage.SCENES_BUCKET, "demo-c3.json")]
+
+
+def test_scene_without_features_still_renders(monkeypatch):
+    class Missing:
+        def get_object(self, Bucket, Key):
+            raise KeyError("NoSuchKey")
+
+    monkeypatch.setenv("STORAGE_BACKEND", "s3")
+    monkeypatch.setattr(storage, "_s3", lambda: Missing())
+    assert storage.scene_features("old.blend") is None

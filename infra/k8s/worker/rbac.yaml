@@ -32,3 +32,32 @@ subjects:
   - kind: ServiceAccount
     name: worker
     namespace: reelfarm
+---
+# On GKE, workers count the worker pods on their own node while rendering: the
+# cap on the CPU-sharing feature of the render-time model (ADR 0011).
+# List pods, in this namespace only.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: reelfarm-worker-pod-counter
+  namespace: reelfarm
+  labels: { app.kubernetes.io/part-of: reelfarm }
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: reelfarm-worker-pod-counter
+  namespace: reelfarm
+  labels: { app.kubernetes.io/part-of: reelfarm }
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: reelfarm-worker-pod-counter
+subjects:
+  - kind: ServiceAccount
+    name: worker
+    namespace: reelfarm

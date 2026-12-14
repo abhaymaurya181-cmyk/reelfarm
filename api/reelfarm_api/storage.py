@@ -6,6 +6,7 @@ picked by STORAGE_BACKEND (same as the worker):
   gcs (GKE): Google Cloud Storage via Workload Identity; no keys.
 """
 
+import json
 import os
 from functools import cache
 
@@ -44,6 +45,20 @@ def list_scenes() -> list[dict]:
         out = _s3().list_objects_v2(Bucket=SCENES_BUCKET)
         items = [{"key": o["Key"], "size": o["Size"]} for o in out.get("Contents", [])]
     return [i for i in items if i["key"].endswith(".blend")]
+
+
+def scene_features(scene_key: str) -> dict | None:
+    """The facts generate.py wrote next to the scene ("x.blend" -> "x.json").
+    None for scenes made before features existed, or uploaded by hand."""
+    key = scene_key.removesuffix(".blend") + ".json"
+    try:
+        if backend() == "gcs":
+            data = _gcs().bucket(SCENES_BUCKET).blob(key).download_as_bytes()
+        else:
+            data = _s3().get_object(Bucket=SCENES_BUCKET, Key=key)["Body"].read()
+        return json.loads(data)
+    except Exception:  # missing, unreadable: the job still renders, just without features
+        return None
 
 
 def read_frame(output_key: str) -> bytes:

@@ -70,6 +70,7 @@ async def record_attempt(session: AsyncSession, ev: dict, counted: bool) -> dict
     if ev["type"] == "done":
         row.wall_seconds = ev.get("wall_seconds")
         row.cpu_seconds = ev.get("cpu_seconds")
+        row.sharing_workers = ev.get("sharing_workers")
         row.counted = counted
         if not counted:
             news["wasted_seconds"] = row.wall_seconds or 0.0  # rendered twice

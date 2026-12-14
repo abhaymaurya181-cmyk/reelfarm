@@ -66,7 +66,7 @@ export function JobView({ id, grafanaUrl }: { id: string; grafanaUrl: string }) 
           </a>
         </div>
         <p className="mt-1 text-sm text-zinc-500">
-          {j.scene} · frames {j.frame_start}–{j.frame_end} · {j.samples} samples · {duration(j.started_at, j.finished_at)}
+          {j.scene} · frames {j.frame_start}–{j.frame_end} · {j.samples} samples · {j.resolution_pct}% · {duration(j.started_at, j.finished_at)}
         </p>
         <div className="mt-3 max-w-xl"><JobProgress progress={j.progress} /></div>
       </div>

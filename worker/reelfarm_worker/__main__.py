@@ -6,6 +6,7 @@
 """
 
 import argparse
+import json
 import sys
 import tempfile
 from pathlib import Path
@@ -21,9 +22,13 @@ def cmd_make_scene(a) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / key
         result = blender.make_scene(out, a.complexity, a.seed, a.frames, a.samples)
+        feats = out.with_suffix(".json")  # written by generate.py
+        # Features first: a scene that is listed always has them.
+        store.upload(feats, storage.SCENES_BUCKET, f"{a.name}.json", "application/json")
         store.upload(out, storage.SCENES_BUCKET, key, "application/octet-stream")
-    event("scene_created", bucket=storage.SCENES_BUCKET, key=key, complexity=a.complexity,
-          seed=a.seed, frames=a.frames, wall_seconds=result.wall_seconds)
+        features = json.loads(feats.read_text())
+    event("scene_created", bucket=storage.SCENES_BUCKET, key=key, wall_seconds=result.wall_seconds,
+          **features)
 
 
 def cmd_render_frame(a) -> None:

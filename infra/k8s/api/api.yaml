@@ -29,7 +29,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       initContainers:
         - name: migrate
-          image: reelfarm-api:0.7.1
+          image: reelfarm-api:0.8.0
           command: [alembic, upgrade, head]
           env: &env
             - name: DATABASE_URL
@@ -44,7 +44,7 @@ spec:
             capabilities: { drop: [ALL] }
       containers:
         - name: api
-          image: reelfarm-api:0.7.1
+          image: reelfarm-api:0.8.0
           ports: [{ name: http, containerPort: 8000 }]
           env:
             - name: DATABASE_URL

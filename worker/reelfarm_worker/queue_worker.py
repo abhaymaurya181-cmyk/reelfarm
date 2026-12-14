@@ -50,6 +50,28 @@ async def publish_event(js, ev: dict) -> None:
     event(f"frame_{ev['type']}", **ev)
 
 
+async def sample_sharing(js, counts: list[int]) -> None:
+    """Every 3 s while a frame renders: how many frames compete for our CPU.
+
+    A feature for the render-time model (ADR 0011). JetStream's "ack pending"
+    is the number of frames delivered and not finished yet, i.e. rendering now,
+    across the cluster: exactly what competes when all nodes share one machine
+    (kind). With CPU_SHARING_SCOPE=node (GKE) it is capped by the worker pods on
+    our own node. Running pods alone over-count: KEDA keeps idle pods for 60 s.
+    """
+    node_scope = os.environ.get("CPU_SHARING_SCOPE", "node") == "node"
+    while True:
+        try:
+            n = (await js.consumer_info(FRAMES_STREAM, CONSUMER)).num_ack_pending
+            if node_scope:
+                on_node = await asyncio.to_thread(node_info.workers_on_node)
+                n = min(n, on_node) if on_node is not None else n
+            counts.append(n)
+        except Exception as e:  # a missed sample is fine; a missed frame is not
+            event("sharing_sample_failed", error=str(e)[:200])
+        await asyncio.sleep(3)
+
+
 async def handle(js, store, msg) -> None:
     task = json.loads(msg.data)
     attempt = msg.metadata.num_delivered
@@ -71,13 +93,15 @@ async def handle(js, store, msg) -> None:
 
     with tracer.start_as_current_span("frame.render", context=parent, attributes=attrs) as span:
         beat = asyncio.create_task(heartbeat(msg))
+        sharing: list[int] = []
+        sampler = asyncio.create_task(sample_sharing(js, sharing))
         metrics.BUSY.set(1)
         try:
             with tempfile.TemporaryDirectory() as tmp:
                 # to_thread copies contextvars, so spans inside stay in this trace
                 record = await asyncio.to_thread(
                     render_and_upload, store, task["job_id"], task["scene_key"], task["frame"],
-                    Path(tmp), task.get("samples"), attempt,
+                    Path(tmp), task.get("samples"), attempt, task.get("resolution_pct"),
                 )
         except Exception as e:  # Blender error, missing scene, S3 error...
             span.record_exception(e)
@@ -92,10 +116,12 @@ async def handle(js, store, msg) -> None:
             return
         finally:
             beat.cancel()
+            sampler.cancel()
             metrics.BUSY.set(0)
 
         await publish_event(js, {"type": "done", **base, **{k: record[k] for k in (
-            "wall_seconds", "cpu_seconds", "output_key", "threads")}})
+            "wall_seconds", "cpu_seconds", "output_key", "threads")},
+            "sharing_workers": round(sum(sharing) / len(sharing), 2) if sharing else None})
         await msg.ack()  # only now does the frame leave the queue
         metrics.FRAMES.labels("done").inc()
         tid = tracing.trace_id()

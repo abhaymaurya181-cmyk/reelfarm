@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 NS=reelfarm
-IMAGE=reelfarm-worker:0.7.0
+IMAGE=reelfarm-worker:0.8.0
 
 echo "==> Building $IMAGE"
 docker build -t "$IMAGE" worker/

@@ -4,6 +4,7 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import Boolean, DateTime, Float, ForeignKey, ForeignKeyConstraint, Integer, String, Text, func
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from .costing import Usage
@@ -21,6 +22,8 @@ class Job(Base):
     frame_start: Mapped[int] = mapped_column(Integer)
     frame_end: Mapped[int] = mapped_column(Integer)
     samples: Mapped[int] = mapped_column(Integer)
+    resolution_pct: Mapped[int] = mapped_column(Integer, default=100, server_default="100")
+    scene_features: Mapped[dict | None] = mapped_column(JSONB)  # from <scene>.json at submit
     status: Mapped[str] = mapped_column(String(16), default="queued")  # queued|running|done|failed
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -78,6 +81,8 @@ class Attempt(Base):
     cost_usd: Mapped[float | None] = mapped_column(Float)
     on_demand_usd: Mapped[float | None] = mapped_column(Float)
     energy_wh: Mapped[float | None] = mapped_column(Float)
+    # ML: mean worker pods sharing the CPU while it rendered (worker node_info.py)
+    sharing_workers: Mapped[float | None] = mapped_column(Float)
     co2_g: Mapped[float | None] = mapped_column(Float)
 
     def usage(self, wall_seconds: float, cpu_seconds: float | None) -> Usage:

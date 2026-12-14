@@ -1,4 +1,4 @@
-.PHONY: up down status render-one deploy submit-job watch chaos demo record-demo e2e grafana dashboard cost ui api-types gke-bootstrap gke-up gke-down gke-delete gke-submit gke-ui gke-grafana gke-status
+.PHONY: up down status render-one deploy submit-job watch chaos demo record-demo e2e sweep dataset grafana dashboard cost ui api-types gke-bootstrap gke-up gke-down gke-delete gke-submit gke-ui gke-grafana gke-status
 
 up:      ## Create the kind cluster, storage, NATS, Postgres and KEDA
 	./scripts/cluster-up.sh
@@ -33,6 +33,12 @@ record-demo: ## Phase 9: record the demo (Playwright + demo.sh) into docs/demo/ 
 
 e2e:         ## Phase 9: browser smoke test against make ui (submit a job, see it finish)
 	cd ui && pnpm exec playwright test e2e/smoke.spec.ts
+
+sweep:       ## ML-1: render varied scenes/samples/load through the farm (training data, ~30 min)
+	python3 scripts/sweep.py
+
+dataset:     ## ML-1: export the training table to ml/data/renders.csv and summarise it
+	python3 scripts/dataset.py
 
 grafana:     ## Phase 5: open Grafana on http://localhost:3000 (password in .env)
 	@grep '^GRAFANA_ADMIN_PASSWORD' .env | sed 's/GRAFANA_ADMIN_PASSWORD=/user admin, password /'

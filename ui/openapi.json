@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "ReelFarm",
-  "version": "0.7.1"
+  "version": "0.8.0"
  },
  "paths": {
   "/jobs": {
@@ -792,6 +792,14 @@
       "minimum": 1.0,
       "title": "Samples",
       "default": 16
+     },
+     "resolution_pct": {
+      "type": "integer",
+      "maximum": 100.0,
+      "minimum": 10.0,
+      "title": "Resolution Pct",
+      "description": "percent of the scene's resolution",
+      "default": 100
      }
     },
     "type": "object",
@@ -823,6 +831,10 @@
      "samples": {
       "type": "integer",
       "title": "Samples"
+     },
+     "resolution_pct": {
+      "type": "integer",
+      "title": "Resolution Pct"
      },
      "status": {
       "type": "string",
@@ -886,6 +898,7 @@
      "frame_start",
      "frame_end",
      "samples",
+     "resolution_pct",
      "status",
      "progress",
      "created_at",
@@ -921,6 +934,18 @@
      "size": {
       "type": "integer",
       "title": "Size"
+     },
+     "features": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Features"
      }
     },
     "type": "object",

@@ -1,6 +1,6 @@
 """ReelFarm job API.
 
-POST /jobs        submit a render job (scene + frame range + samples)
+POST /jobs        submit a render job (scene + frame range + samples + resolution)
 GET  /jobs        list jobs with progress
 GET  /jobs/{id}   one job with every frame
 GET  /jobs/{id}/attempts  every delivery of every frame, incl. wasted re-renders
@@ -45,7 +45,7 @@ async def lifespan(app: FastAPI):
     await engine.dispose()
 
 
-app = FastAPI(title="ReelFarm", version="0.7.1", lifespan=lifespan)
+app = FastAPI(title="ReelFarm", version="0.8.0", lifespan=lifespan)
 app.mount("/metrics", make_asgi_app())
 tracing.setup(app, engine)
 
@@ -55,6 +55,7 @@ class JobIn(BaseModel):
     frame_start: int = Field(1, ge=1)
     frame_end: int = Field(ge=1)
     samples: int = Field(16, ge=1, le=4096)
+    resolution_pct: int = Field(100, ge=10, le=100, description="percent of the scene's resolution")
 
     @model_validator(mode="after")
     def check_range(self):
@@ -82,6 +83,7 @@ class JobOut(BaseModel):
     frame_start: int
     frame_end: int
     samples: int
+    resolution_pct: int
     status: str
     progress: dict[str, int]
     created_at: datetime
@@ -122,7 +124,7 @@ async def progress_for(session, job_ids) -> dict:
 def to_out(job: Job, progress: dict, frames=None) -> JobOut:
     return JobOut(
         id=job.id, scene=job.scene_key, frame_start=job.frame_start, frame_end=job.frame_end,
-        samples=job.samples, status=job.status,
+        samples=job.samples, resolution_pct=job.resolution_pct, status=job.status,
         progress={**progress, "total": job.frame_end - job.frame_start + 1},
         created_at=job.created_at, started_at=job.started_at, finished_at=job.finished_at,
         frames=[FrameOut.model_validate(f, from_attributes=True) for f in frames] if frames is not None else None,
@@ -132,15 +134,18 @@ def to_out(job: Job, progress: dict, frames=None) -> JobOut:
 @app.post("/jobs", status_code=201, response_model=JobOut)
 async def create_job(body: JobIn) -> JobOut:
     frames = range(body.frame_start, body.frame_end + 1)
+    features = await asyncio.to_thread(storage.scene_features, body.scene)
     async with Session.begin() as session:
         job = Job(scene_key=body.scene, frame_start=body.frame_start,
-                  frame_end=body.frame_end, samples=body.samples)
+                  frame_end=body.frame_end, samples=body.samples,
+                  resolution_pct=body.resolution_pct, scene_features=features)
         session.add(job)
         await session.flush()
         session.add_all(Frame(job_id=job.id, frame=f) for f in frames)
     # Rows are committed first, then frames are queued. If publishing fails here
     # the job stays "queued" (an outbox table would close this gap; see progress.md).
-    await queue.publish_frames(app.state.js, str(job.id), job.scene_key, job.samples, frames)
+    await queue.publish_frames(app.state.js, str(job.id), job.scene_key, job.samples, frames,
+                               job.resolution_pct)
     metrics.JOBS.inc()
     return to_out(job, {"queued": len(frames), "rendering": 0, "done": 0, "failed": 0})
 
@@ -243,11 +248,14 @@ async def get_frame_image(job_id: uuid.UUID, frame: int) -> Response:
 class SceneOut(BaseModel):
     key: str
     size: int
+    features: dict | None = None  # from "<scene>.json"; the render-time model uses them
 
 
 @app.get("/scenes", response_model=list[SceneOut])
 async def list_scenes() -> list[SceneOut]:
-    return [SceneOut(**s) for s in await asyncio.to_thread(storage.list_scenes)]
+    def load():
+        return [SceneOut(**s, features=storage.scene_features(s["key"])) for s in storage.list_scenes()]
+    return await asyncio.to_thread(load)
 
 
 @app.get("/healthz")

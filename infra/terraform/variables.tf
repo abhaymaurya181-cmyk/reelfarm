@@ -42,8 +42,14 @@ variable "github_repo" {
   type        = string
 }
 
-variable "budget_usd" {
-  description = "Monthly budget; email alerts at 50%, 90% and 100%"
+variable "budget_amount" {
+  description = "Monthly budget in the billing account's currency; email alerts at 50%, 90% and 100%"
   type        = number
   default     = 10
+}
+
+variable "budget_currency" {
+  description = "Must match the billing account's currency (the budget API rejects others)"
+  type        = string
+  default     = "USD"
 }

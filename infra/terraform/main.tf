@@ -275,8 +275,8 @@ resource "google_billing_budget" "reelfarm" {
   }
   amount {
     specified_amount {
-      currency_code = "USD"
-      units         = tostring(var.budget_usd)
+      currency_code = var.budget_currency
+      units         = tostring(var.budget_amount)
     }
   }
   threshold_rules {

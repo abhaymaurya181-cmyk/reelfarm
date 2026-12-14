@@ -31,11 +31,17 @@ gcloud storage buckets describe "$STATE" >/dev/null 2>&1 \
        --uniform-bucket-level-access --public-access-prevention
 gcloud storage buckets update "$STATE" --versioning >/dev/null
 
+# The budget must use the billing account's own currency. About $10 either way.
+CURRENCY=$(gcloud billing accounts describe "$GCP_BILLING_ACCOUNT" --format='value(currencyCode)')
+case "$CURRENCY" in INR) AMOUNT=850 ;; *) AMOUNT=10 ;; esac
+
 cat > infra/terraform/terraform.tfvars <<EOF
 # Written by scripts/gcp-bootstrap.sh (gitignored)
 project_id      = "$GCP_PROJECT_ID"
 billing_account = "$GCP_BILLING_ACCOUNT"
 github_repo     = "$GITHUB_REPO"
 admin_cidrs     = ["$(curl -fsS https://api.ipify.org)/32"]
+budget_currency = "$CURRENCY"
+budget_amount   = $AMOUNT
 EOF
 echo "Project $GCP_PROJECT_ID ready (billing linked, state bucket $STATE)."

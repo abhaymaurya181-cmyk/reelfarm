@@ -9,7 +9,7 @@
 | 4 | Chaos | ✅ done 2026-12-14 |
 | 5 | Observability (metrics) | ✅ done 2026-12-14 |
 | 5b | Traces | ✅ done 2026-12-14 |
-| 6 | Cost and carbon | ⚪ |
+| 6 | Cost and carbon | ✅ done 2026-12-14 |
 | 7 | Dashboard | ⚪ |
 | 8 | GKE | ⚪ |
 | 9 | Polish | ⚪ |
@@ -488,5 +488,70 @@ make submit-job         # then: dashboard → "Recent jobs (traces)" → click a
 
 ### Next
 Phase 6: cost and carbon per frame. Price requested cores × wall time at GKE
-spot rates, plus idle time and wasted re-renders; CO2 from CPU-seconds and grid
-intensity.
+spot rates, plus wasted re-renders; CO2 from CPU-seconds and grid intensity.
+
+---
+
+## Phase 6: Cost and carbon (2026-12-14)
+
+### Built
+- `api/reelfarm_api/costmodel.toml`: pinned numbers. e2-standard-4 in
+  asia-south1 costs $0.161/h on-demand and $0.097/h spot. CCF power
+  coefficients, PUE 1.10, grid 679 g/kWh (Mumbai) vs 39 (Finland).
+- `costing.py`: pure functions. Cost = reserved CPU and memory × wall time × unit
+  price. Energy follows the CCF min/max watts model. CO2 = energy × grid
+  intensity. There is also an estimate for killed attempts.
+- Worker 0.6.0 reads its own node's labels once (new ServiceAccount + ClusterRole
+  `get nodes`). Its CPU and memory requests come from the downward API. Every
+  event now carries pool, machine type, region and requests.
+- API 0.5.0: migration `0003` adds cost columns to `attempts`. Each attempt is
+  priced when its `done`/`failed` event is recorded. `GET /jobs/{id}/cost`
+  reports totals, spot savings, waste, CO2, a clean-region what-if and a
+  per-frame list.
+- Prometheus counters `reelfarm_cost_usd_total{pool,result}`, on-demand what-if,
+  energy and CO2. Grafana: 6 stats (24 h) + cost/h by pool + CO2/h.
+- `make cost [JOB=<id>]`, `docs/METHODOLOGY.md`, ADR 0008.
+- Nodes get `topology.kubernetes.io/region=asia-south1` (cluster-up.sh).
+
+### Demo
+```
+make submit-job   # or: ./scripts/submit-job.sh 6
+make cost
+```
+
+### Verified
+- 6-frame job, all on spot: $0.00073 total ($0.00012 per frame, 0.021 g CO2e).
+  On-demand would cost $0.00121, so spot saved 39.8%. Checked by hand: 2 vCPU + 1 GB
+  on spot is $0.0337/h, × 13 s = $0.00012.
+- Chaos scenario 1 (SIGKILL) PASS. The killed attempt was estimated at 5.5 s and priced
+  as $0.00005 of waste, the same 5.5 s `chaos_check.py` measures independently.
+- Prometheus: cost by pool and result, on-demand what-if, CO2. The 24 h savings
+  PromQL gives 39.8%. Grafana loaded 23 panels, including 8 for cost and carbon.
+- 19 API tests pass (8 state machine, 8 costing, 3 cost report).
+- Worker log `node_info`: pool spot, e2-standard-4, asia-south1, 2 vCPU, 1 GB.
+
+### Learned
+- **Spot changes cost, not carbon.** Same hardware, same energy. Region choice
+  changes carbon about 17× (679 vs 39 g/kWh). Spot changes cost by about 40%.
+- **Pay for what you reserve.** We charge the CPU request, not the CPU actually
+  used. An over-sized request shows up as cost, which is the incentive you want
+  (FinOps "rightsizing").
+- **The downward API cannot read node labels.** Pod fields and resources are
+  fine; node labels need an API call (or a mutating webhook).
+- **`str.replace` replaces every match.** A scripted edit added the cost
+  columns to both `Frame` and `Attempt` (they share lines). Unit tests passed;
+  the first real insert failed. Schema bugs need a test against a real database.
+
+### Known limits (fix later)
+- Render cost only: no disks, network, control plane or the on-demand node that
+  runs Postgres, NATS and storage. Idle worker time between frames isn't counted either.
+- Prices are list prices from a third-party listing, dated. Check them against the
+  GCP calculator before quoting them.
+- Location-based carbon only. No embodied carbon.
+- Killed-attempt cost is in the per-job report only, not in Prometheus.
+- No integration test against Postgres (would have caught the model bug).
+
+### Next
+Phase 7: dashboard. Next.js UI with jobs, a live frame grid, and cost and carbon views
+built on `GET /jobs`, `/jobs/{id}` and `/jobs/{id}/cost`.
+

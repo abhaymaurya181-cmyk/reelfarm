@@ -1,4 +1,4 @@
-.PHONY: up down status render-one deploy submit-job watch chaos grafana dashboard
+.PHONY: up down status render-one deploy submit-job watch chaos grafana dashboard cost
 
 up:      ## Create the kind cluster, storage, NATS, Postgres and KEDA
 	./scripts/cluster-up.sh
@@ -32,3 +32,6 @@ grafana:     ## Phase 5: open Grafana on http://localhost:3000 (password in .env
 dashboard:   ## Regenerate the Grafana dashboard ConfigMap from gen_dashboard.py and apply it
 	python3 infra/k8s/monitoring/gen_dashboard.py
 	kubectl apply -f infra/k8s/monitoring/dashboard-reelfarm.yaml
+
+cost:        ## Phase 6: cost, spot savings and CO2 for a job (JOB=<id>, default newest)
+	./scripts/cost.sh $(JOB)

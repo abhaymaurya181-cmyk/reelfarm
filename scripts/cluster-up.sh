@@ -22,6 +22,9 @@ kubectl config use-context "kind-$CLUSTER" >/dev/null
 # 2. Spot nodes only accept pods that tolerate spot (same taint we will use on GKE)
 kubectl taint nodes -l cloud.google.com/gke-spot=true \
   cloud.google.com/gke-spot=true:NoSchedule --overwrite >/dev/null
+# GKE sets the region label itself; on kind we pretend to be in Mumbai (Phase 6 pricing)
+kubectl label nodes -l node.kubernetes.io/instance-type \
+  topology.kubernetes.io/region=asia-south1 --overwrite >/dev/null
 
 # 3. Local dev credentials (generated once, kept in gitignored .env)
 if [[ ! -f .env ]]; then

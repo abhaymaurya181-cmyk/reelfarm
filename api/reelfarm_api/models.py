@@ -6,6 +6,8 @@ from datetime import datetime
 from sqlalchemy import Boolean, DateTime, Float, ForeignKey, ForeignKeyConstraint, Integer, String, Text, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
+from .costing import Usage
+
 
 class Base(DeclarativeBase):
     pass
@@ -67,3 +69,17 @@ class Attempt(Base):
     error: Mapped[str | None] = mapped_column(Text)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Phase 6: where it ran, what it reserved, and what that cost (costing.py)
+    pool: Mapped[str | None] = mapped_column(String(16))
+    instance_type: Mapped[str | None] = mapped_column(String(64))
+    region: Mapped[str | None] = mapped_column(String(64))
+    cpu_request: Mapped[float | None] = mapped_column(Float)
+    memory_request_gb: Mapped[float | None] = mapped_column(Float)
+    cost_usd: Mapped[float | None] = mapped_column(Float)
+    on_demand_usd: Mapped[float | None] = mapped_column(Float)
+    energy_wh: Mapped[float | None] = mapped_column(Float)
+    co2_g: Mapped[float | None] = mapped_column(Float)
+
+    def usage(self, wall_seconds: float, cpu_seconds: float | None) -> Usage:
+        return Usage(self.pool, self.instance_type, self.region, self.cpu_request,
+                     self.memory_request_gb, wall_seconds, cpu_seconds)

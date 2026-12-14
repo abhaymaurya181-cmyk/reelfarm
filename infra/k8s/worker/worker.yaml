@@ -24,12 +24,13 @@ spec:
       # On SIGTERM the worker finishes its current frame (~10-20 s) before exiting.
       # 25 s fits inside GKE's ~30 s spot notice; longer frames rely on redelivery.
       terminationGracePeriodSeconds: 25
+      serviceAccountName: worker  # may read its own node's labels (rbac.yaml)
       securityContext:
         runAsNonRoot: true
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: worker
-          image: reelfarm-worker:0.5.0
+          image: reelfarm-worker:0.6.0
           args: [work]
           ports: [{ name: metrics, containerPort: 9000 }]
           envFrom:
@@ -45,6 +46,13 @@ spec:
               valueFrom: { fieldRef: { fieldPath: spec.nodeName } }
             - name: POD_NAME
               valueFrom: { fieldRef: { fieldPath: metadata.name } }
+            # What this pod reserved: each frame pays for it (Phase 6 cost model)
+            - name: CPU_REQUEST_MILLI
+              valueFrom:
+                resourceFieldRef: { containerName: worker, resource: requests.cpu, divisor: 1m }
+            - name: MEMORY_REQUEST_MI
+              valueFrom:
+                resourceFieldRef: { containerName: worker, resource: requests.memory, divisor: 1Mi }
             - { name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://otel-collector.monitoring.svc.cluster.local:4318" }
             - { name: OTEL_SERVICE_NAME, value: reelfarm-worker }
           resources:

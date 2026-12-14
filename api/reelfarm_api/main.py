@@ -4,6 +4,7 @@ POST /jobs        submit a render job (scene + frame range + samples)
 GET  /jobs        list jobs with progress
 GET  /jobs/{id}   one job with every frame
 GET  /jobs/{id}/attempts  every delivery of every frame, incl. wasted re-renders
+GET  /jobs/{id}/cost      cost, spot savings, energy and CO2 (docs/METHODOLOGY.md)
 GET  /metrics     Prometheus metrics
 """
 
@@ -19,7 +20,7 @@ from prometheus_client import make_asgi_app
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import func, select, text
 
-from . import metrics, queue, tracing
+from . import cost_report, metrics, queue, tracing
 from .config import settings
 from .db import Session, engine
 from .models import Attempt, Frame, Job
@@ -42,7 +43,7 @@ async def lifespan(app: FastAPI):
     await engine.dispose()
 
 
-app = FastAPI(title="ReelFarm", version="0.4.0", lifespan=lifespan)
+app = FastAPI(title="ReelFarm", version="0.5.0", lifespan=lifespan)
 app.mount("/metrics", make_asgi_app())
 tracing.setup(app, engine)
 
@@ -98,6 +99,9 @@ class AttemptOut(BaseModel):
     error: str | None
     started_at: datetime | None
     finished_at: datetime | None
+    pool: str | None
+    cost_usd: float | None
+    co2_g: float | None
 
     model_config = {"from_attributes": True}
 
@@ -167,6 +171,15 @@ async def get_attempts(job_id: uuid.UUID) -> list[AttemptOut]:
             select(Attempt).where(Attempt.job_id == job_id).order_by(Attempt.frame, Attempt.attempt)
         )).all()
     return [AttemptOut.model_validate(r) for r in rows]
+
+
+@app.get("/jobs/{job_id}/cost")
+async def get_cost(job_id: uuid.UUID) -> dict:
+    async with Session() as session:
+        if await session.get(Job, job_id) is None:
+            raise HTTPException(404, "job not found")
+        rows = (await session.scalars(select(Attempt).where(Attempt.job_id == job_id))).all()
+    return {"job_id": str(job_id), **cost_report.build(list(rows))}
 
 
 @app.get("/healthz")

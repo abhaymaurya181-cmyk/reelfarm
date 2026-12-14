@@ -24,7 +24,7 @@ from nats.errors import TimeoutError as NatsTimeout
 
 from opentelemetry.trace import SpanKind, Status, StatusCode
 
-from . import blender, metrics, storage, tracing
+from . import blender, metrics, node_info, storage, tracing
 from .tracing import tracer
 from .log import event, now
 from .render import render_and_upload
@@ -33,6 +33,7 @@ NATS_URL = os.environ.get("NATS_URL", "nats://nats:4222")
 FRAMES_STREAM, FRAMES_SUBJECT, CONSUMER = "FRAMES", "render.frames", "workers"
 HEARTBEAT_SECONDS = 10
 MAX_DELIVER = 5  # must match the consumer config set by the API
+NODE: dict = {}  # pool, machine type, region, requests: sent with every event for pricing
 
 
 async def heartbeat(msg) -> None:
@@ -42,7 +43,8 @@ async def heartbeat(msg) -> None:
 
 
 async def publish_event(js, ev: dict) -> None:
-    ev = {"ts": now(), "node": os.environ.get("NODE_NAME"), "pod": os.environ.get("POD_NAME"), **ev}
+    ev = {"ts": now(), "node": os.environ.get("NODE_NAME"), "pod": os.environ.get("POD_NAME"),
+          **NODE, **ev}
     # headers carry the current span, so the API's event.record joins this trace
     await js.publish(f"render.events.{ev['job_id']}", json.dumps(ev).encode(), headers=tracing.inject())
     event(f"frame_{ev['type']}", **ev)
@@ -121,6 +123,7 @@ async def run() -> None:
         loop.add_signal_handler(sig, lambda s=sig: (event("stop_requested", signal=s.name), stop.set()))
 
     tracing.setup()
+    NODE.update(node_info.lookup())
     s3 = storage.client()
     metrics.serve()
     event("worker_ready", blender=blender.version(), threads=blender.threads())

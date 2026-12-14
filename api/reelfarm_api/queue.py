@@ -101,6 +101,12 @@ async def record_events(js: JetStreamContext, stop: asyncio.Event) -> None:
                     metrics.RETRIES.inc()
                 if news["wasted_seconds"]:
                     metrics.WASTED.inc(news["wasted_seconds"])
+                if p := news.get("price"):
+                    pool = news["pool"]
+                    metrics.COST.labels(pool, "kept" if news["counted"] else "wasted").inc(p["cost_usd"])
+                    metrics.ON_DEMAND_COST.labels(pool).inc(p["on_demand_usd"])
+                    metrics.ENERGY.labels(pool).inc(p["energy_wh"])
+                    metrics.CO2.labels(pool).inc(p["co2_g"])
                 if sent := parse_ts(ev.get("ts")):
                     metrics.EVENT_LAG.observe((datetime.now(timezone.utc) - sent).total_seconds())
             except Exception:

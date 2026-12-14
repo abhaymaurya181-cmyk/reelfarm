@@ -13,6 +13,7 @@ from datetime import datetime
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .costing import price
 from .models import Attempt, Frame, Job
 
 FINAL = {"done", "failed"}
@@ -44,10 +45,11 @@ def parse_ts(value: str | None) -> datetime | None:
 async def record_attempt(session: AsyncSession, ev: dict, counted: bool) -> dict:
     """Upsert the row for this delivery. Events for one attempt can repeat.
 
-    Returns what is new, for metrics: {"retry": bool, "wasted_seconds": float}.
+    Returns what is new, for metrics: {"retry": bool, "wasted_seconds": float,
+    "price": dict | None, "pool": str, "counted": bool}.
     """
     key = (ev["job_id"], ev["frame"], ev.get("attempt", 0))
-    news = {"retry": False, "wasted_seconds": 0.0}
+    news = {"retry": False, "wasted_seconds": 0.0, "price": None, "pool": "unknown", "counted": counted}
     row = await session.get(Attempt, key)
     if row is None:
         row = Attempt(job_id=key[0], frame=key[1], attempt=key[2], status="started")
@@ -55,6 +57,9 @@ async def record_attempt(session: AsyncSession, ev: dict, counted: bool) -> dict
         news["retry"] = key[2] > 1
     row.node = ev.get("node", row.node)
     row.pod = ev.get("pod", row.pod)
+    for k in ("pool", "instance_type", "region", "cpu_request", "memory_request_gb"):
+        setattr(row, k, ev.get(k, getattr(row, k)))
+    news["pool"] = row.pool or "unknown"
     if ev["type"] == "started":
         row.started_at = row.started_at or parse_ts(ev.get("ts"))
         return news
@@ -68,17 +73,23 @@ async def record_attempt(session: AsyncSession, ev: dict, counted: bool) -> dict
         row.counted = counted
         if not counted:
             news["wasted_seconds"] = row.wall_seconds or 0.0  # rendered twice
+        usage = row.usage(row.wall_seconds or 0.0, row.cpu_seconds)
     else:
         row.error = ev.get("error")
         if row.started_at and row.finished_at:
             news["wasted_seconds"] = (row.finished_at - row.started_at).total_seconds()
+        usage = row.usage(news["wasted_seconds"], None)  # CPU use unknown: model default
+    p = price(usage)
+    row.cost_usd, row.on_demand_usd = p["cost_usd"], p["on_demand_usd"]
+    row.energy_wh, row.co2_g = p["energy_wh"], p["co2_g"]
+    news["price"] = p
     return news
 
 
 async def apply_event(session: AsyncSession, ev: dict) -> dict:
     frame = await session.get(Frame, (ev["job_id"], ev["frame"]))
     if frame is None:
-        return {"retry": False, "wasted_seconds": 0.0}  # unknown frame (e.g. job deleted)
+        return {"retry": False, "wasted_seconds": 0.0, "price": None}  # unknown frame (e.g. job deleted)
     job = await session.get(Job, ev["job_id"])
 
     attempt = ev.get("attempt", 0)

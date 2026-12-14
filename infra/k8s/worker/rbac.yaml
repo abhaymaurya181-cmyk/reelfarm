@@ -1,0 +1,34 @@
+# Workers read their own node's labels (pool, machine type, region) once at
+# start-up, to price each frame. The downward API cannot expose node labels.
+# Read-only, nodes only. RBAC cannot limit "get" to the pod's own node name,
+# so this allows reading any node: node labels are not secret.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: worker
+  namespace: reelfarm
+  labels: { app.kubernetes.io/name: worker, app.kubernetes.io/part-of: reelfarm }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: reelfarm-worker-node-reader
+  labels: { app.kubernetes.io/part-of: reelfarm }
+rules:
+  - apiGroups: [""]
+    resources: [nodes]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: reelfarm-worker-node-reader
+  labels: { app.kubernetes.io/part-of: reelfarm }
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: reelfarm-worker-node-reader
+subjects:
+  - kind: ServiceAccount
+    name: worker
+    namespace: reelfarm

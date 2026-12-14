@@ -67,6 +67,11 @@ real production engineering, not a tutorial.
   the headers; anything that consumes must `extract()` it.
 - Every delivery of a frame is an `attempts` row; "done" is final. Results must
   be idempotent (fixed output key per frame).
+- Cost and carbon numbers live only in `api/reelfarm_api/costmodel.toml`; any
+  change updates `docs/METHODOLOGY.md` and `as_of`. Formulas stay in `costing.py`
+  (pure, tested).
+- Nodes carry GKE's own labels (`topology.kubernetes.io/region` too); workers
+  read them at start-up, so pricing works the same on kind and GKE.
 
 ## Commands
 
@@ -80,6 +85,7 @@ make watch       # Phase 3 demo: queue length and worker count every 2 s
 make chaos       # Phase 4 demo: 5 failure scenarios, each must PASS
 make grafana     # Phase 5: Grafana on http://localhost:3000 (password in .env)
 make dashboard   # regenerate the dashboard ConfigMap from gen_dashboard.py and apply
+make cost        # Phase 6: cost, spot savings and CO2 for the newest job (JOB=<id> for another)
 make down     # delete the cluster
 ```
 

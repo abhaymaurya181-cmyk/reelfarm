@@ -1,0 +1,35 @@
+# Cost and carbon model. Every number here is explained in docs/METHODOLOGY.md.
+# Pinned on purpose: the same job always gives the same answer. Update the
+# numbers (and `as_of`) by hand when prices or grid data change.
+
+[model]
+as_of = "2026-12-14"
+region = "asia-south1"         # Mumbai: where we pretend the cluster runs
+clean_region = "europe-north1" # Finland: the "same job, cleaner grid" what-if
+default_instance_type = "e2-standard-4"
+
+# GCP list price per node-hour, USD, no discounts, no tax.
+# Source: GCP Compute pricing for e2-standard-4 in asia-south1 (via devzero.io
+# price listing, checked 2026-12-14). Spot prices can change monthly.
+[prices."e2-standard-4"]
+vcpus = 4
+memory_gb = 16
+on_demand_usd_per_hour = 0.161
+spot_usd_per_hour = 0.097
+# How GCP splits an E2 price between vCPU and memory (from E2 unit prices:
+# 4 x 0.021811 vCPU + 16 x 0.002923 GB in us-central1 = 65% CPU / 35% memory).
+cpu_share = 0.651
+
+# Power model: Cloud Carbon Footprint (CCF) coefficients for GCP.
+[power]
+min_watts_per_vcpu = 0.71     # idle
+max_watts_per_vcpu = 4.26     # 100% busy
+watts_per_gb_memory = 0.392
+pue = 1.10                    # Google data-centre overhead (cooling, power loss)
+default_utilization = 0.5     # CCF fallback when we did not measure CPU use
+
+# Grid carbon intensity, gCO2eq per kWh (location-based).
+# Source: Google Cloud "Carbon free energy for Google Cloud regions".
+[grid_g_per_kwh]
+"asia-south1" = 679
+"europe-north1" = 39

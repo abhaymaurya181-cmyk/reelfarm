@@ -818,12 +818,431 @@ data:
        "id": 14
       },
       {
+       "type": "stat",
+       "title": "Cost (24h)",
+       "description": "Reserved CPU + memory x run time x node price. Killed workers are only in /jobs/{id}/cost.",
+       "gridPos": {
+        "x": 0,
+        "y": 36,
+        "w": 4,
+        "h": 4
+       },
+       "targets": [
+        {
+         "expr": "sum(increase(reelfarm_cost_usd_total[24h]))",
+         "legendFormat": "",
+         "refId": "A",
+         "exemplar": false,
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         },
+         "instant": true
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "currencyUSD",
+         "decimals": 4,
+         "color": {
+          "mode": "thresholds"
+         },
+         "thresholds": {
+          "mode": "absolute",
+          "steps": [
+           {
+            "color": "blue",
+            "value": null
+           }
+          ]
+         }
+        }
+       },
+       "options": {
+        "reduceOptions": {
+         "calcs": [
+          "lastNotNull"
+         ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+       },
+       "id": 15
+      },
+      {
+       "type": "stat",
+       "title": "Spot savings (24h)",
+       "description": "Compared with running the same attempts on on-demand nodes",
+       "gridPos": {
+        "x": 4,
+        "y": 36,
+        "w": 4,
+        "h": 4
+       },
+       "targets": [
+        {
+         "expr": "100 * (1 - sum(increase(reelfarm_cost_usd_total[24h])) / sum(increase(reelfarm_on_demand_cost_usd_total[24h])))",
+         "legendFormat": "",
+         "refId": "A",
+         "exemplar": false,
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         },
+         "instant": true
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "percent",
+         "decimals": 0,
+         "color": {
+          "mode": "thresholds"
+         },
+         "thresholds": {
+          "mode": "absolute",
+          "steps": [
+           {
+            "color": "blue",
+            "value": null
+           }
+          ]
+         }
+        }
+       },
+       "options": {
+        "reduceOptions": {
+         "calcs": [
+          "lastNotNull"
+         ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+       },
+       "id": 16
+      },
+      {
+       "type": "stat",
+       "title": "Wasted cost (24h)",
+       "description": "Duplicate renders and failed attempts",
+       "gridPos": {
+        "x": 8,
+        "y": 36,
+        "w": 4,
+        "h": 4
+       },
+       "targets": [
+        {
+         "expr": "sum(increase(reelfarm_cost_usd_total{result=\"wasted\"}[24h])) or vector(0)",
+         "legendFormat": "",
+         "refId": "A",
+         "exemplar": false,
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         },
+         "instant": true
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "currencyUSD",
+         "decimals": 4,
+         "color": {
+          "mode": "thresholds"
+         },
+         "thresholds": {
+          "mode": "absolute",
+          "steps": [
+           {
+            "color": "blue",
+            "value": null
+           }
+          ]
+         }
+        }
+       },
+       "options": {
+        "reduceOptions": {
+         "calcs": [
+          "lastNotNull"
+         ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+       },
+       "id": 17
+      },
+      {
+       "type": "stat",
+       "title": "Cost per frame (24h)",
+       "description": "",
+       "gridPos": {
+        "x": 12,
+        "y": 36,
+        "w": 4,
+        "h": 4
+       },
+       "targets": [
+        {
+         "expr": "sum(increase(reelfarm_cost_usd_total[24h])) / sum(increase(reelfarm_events_recorded_total{type=\"done\"}[24h]))",
+         "legendFormat": "",
+         "refId": "A",
+         "exemplar": false,
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         },
+         "instant": true
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "currencyUSD",
+         "decimals": 5,
+         "color": {
+          "mode": "thresholds"
+         },
+         "thresholds": {
+          "mode": "absolute",
+          "steps": [
+           {
+            "color": "blue",
+            "value": null
+           }
+          ]
+         }
+        }
+       },
+       "options": {
+        "reduceOptions": {
+         "calcs": [
+          "lastNotNull"
+         ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+       },
+       "id": 18
+      },
+      {
+       "type": "stat",
+       "title": "CO2e (24h)",
+       "description": "Estimated: energy x grid intensity of asia-south1 (Mumbai)",
+       "gridPos": {
+        "x": 16,
+        "y": 36,
+        "w": 4,
+        "h": 4
+       },
+       "targets": [
+        {
+         "expr": "sum(increase(reelfarm_co2_grams_total[24h]))",
+         "legendFormat": "",
+         "refId": "A",
+         "exemplar": false,
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         },
+         "instant": true
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "massg",
+         "decimals": 2,
+         "color": {
+          "mode": "thresholds"
+         },
+         "thresholds": {
+          "mode": "absolute",
+          "steps": [
+           {
+            "color": "blue",
+            "value": null
+           }
+          ]
+         }
+        }
+       },
+       "options": {
+        "reduceOptions": {
+         "calcs": [
+          "lastNotNull"
+         ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+       },
+       "id": 19
+      },
+      {
+       "type": "stat",
+       "title": "CO2e per frame (24h)",
+       "description": "",
+       "gridPos": {
+        "x": 20,
+        "y": 36,
+        "w": 4,
+        "h": 4
+       },
+       "targets": [
+        {
+         "expr": "sum(increase(reelfarm_co2_grams_total[24h])) / sum(increase(reelfarm_events_recorded_total{type=\"done\"}[24h]))",
+         "legendFormat": "",
+         "refId": "A",
+         "exemplar": false,
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         },
+         "instant": true
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "massg",
+         "decimals": 3,
+         "color": {
+          "mode": "thresholds"
+         },
+         "thresholds": {
+          "mode": "absolute",
+          "steps": [
+           {
+            "color": "blue",
+            "value": null
+           }
+          ]
+         }
+        }
+       },
+       "options": {
+        "reduceOptions": {
+         "calcs": [
+          "lastNotNull"
+         ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+       },
+       "id": 20
+      },
+      {
+       "type": "timeseries",
+       "title": "Cost per hour, by pool",
+       "description": "USD per hour while rendering. The gap to the 'if all on-demand' line is the spot saving.",
+       "gridPos": {
+        "x": 0,
+        "y": 40,
+        "w": 12,
+        "h": 8
+       },
+       "targets": [
+        {
+         "expr": "sum by (pool, result) (rate(reelfarm_cost_usd_total[5m])) * 3600",
+         "legendFormat": "{{pool}} {{result}}",
+         "refId": "{{pool}} {{result}}",
+         "exemplar": false,
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         },
+         "instant": false
+        },
+        {
+         "expr": "sum(rate(reelfarm_on_demand_cost_usd_total[5m])) * 3600",
+         "legendFormat": "if all on-demand",
+         "refId": "if all on-demand",
+         "exemplar": false,
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         },
+         "instant": false
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "currencyUSD",
+         "min": 0,
+         "custom": {
+          "fillOpacity": 15,
+          "lineWidth": 2,
+          "showPoints": "never",
+          "stacking": {
+           "mode": "none"
+          }
+         }
+        }
+       },
+       "options": {
+        "legend": {
+         "displayMode": "list",
+         "placement": "bottom"
+        },
+        "tooltip": {
+         "mode": "multi"
+        }
+       },
+       "id": 21
+      },
+      {
+       "type": "timeseries",
+       "title": "CO2e per hour",
+       "description": "",
+       "gridPos": {
+        "x": 12,
+        "y": 40,
+        "w": 12,
+        "h": 8
+       },
+       "targets": [
+        {
+         "expr": "sum by (pool) (rate(reelfarm_co2_grams_total[5m])) * 3600",
+         "legendFormat": "{{pool}}",
+         "refId": "{{pool}}",
+         "exemplar": false,
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         },
+         "instant": false
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "massg",
+         "min": 0,
+         "custom": {
+          "fillOpacity": 15,
+          "lineWidth": 2,
+          "showPoints": "never",
+          "stacking": {
+           "mode": "none"
+          }
+         }
+        }
+       },
+       "options": {
+        "legend": {
+         "displayMode": "list",
+         "placement": "bottom"
+        },
+        "tooltip": {
+         "mode": "multi"
+        }
+       },
+       "id": 22
+      },
+      {
        "type": "table",
        "title": "Recent jobs (traces)",
        "description": "One trace per job: POST /jobs -> a branch per frame -> worker -> database. Click a trace ID.",
        "gridPos": {
         "x": 0,
-        "y": 36,
+        "y": 48,
         "w": 24,
         "h": 8
        },
@@ -843,7 +1262,7 @@ data:
          "limit": 20
         }
        ],
-       "id": 15
+       "id": 23
       }
      ]
     }

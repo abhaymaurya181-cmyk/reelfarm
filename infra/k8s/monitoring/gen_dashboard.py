@@ -18,11 +18,11 @@ def q(expr: str, legend: str = "", instant: bool = False, exemplar: bool = False
             "datasource": {"type": "prometheus", "uid": "prometheus"}, "instant": instant}
 
 
-def stat(title, expr, x, y, unit="none", desc="", w=4):
+def stat(title, expr, x, y, unit="none", desc="", w=4, decimals=0):
     return {"type": "stat", "title": title, "description": desc,
             "gridPos": {"x": x, "y": y, "w": w, "h": 4},
             "targets": [q(expr, instant=True)],
-            "fieldConfig": {"defaults": {"unit": unit, "decimals": 0,
+            "fieldConfig": {"defaults": {"unit": unit, "decimals": decimals,
                                          "color": {"mode": "thresholds"},
                                          "thresholds": {"mode": "absolute", "steps": [{"color": "blue", "value": None}]}}},
             "options": {"reduceOptions": {"calcs": ["lastNotNull"]}, "colorMode": "value", "graphMode": "none"}}
@@ -90,10 +90,36 @@ panels = [
     ], 12, 28),
 ]
 
+# Phase 6: cost and carbon (model and formulas: docs/METHODOLOGY.md)
+W = "24h"
+COST = f"sum(increase(reelfarm_cost_usd_total[{W}]))"
+ON_DEMAND = f"sum(increase(reelfarm_on_demand_cost_usd_total[{W}]))"
+CO2 = f"sum(increase(reelfarm_co2_grams_total[{W}]))"
+FRAMES_DONE = f'sum(increase(reelfarm_events_recorded_total{{type="done"}}[{W}]))'
+panels += [
+    stat("Cost (24h)", COST, 0, 36, unit="currencyUSD", decimals=4,
+         desc="Reserved CPU + memory x run time x node price. Killed workers are only in /jobs/{id}/cost."),
+    stat("Spot savings (24h)", f"100 * (1 - {COST} / {ON_DEMAND})", 4, 36, unit="percent", decimals=0,
+         desc="Compared with running the same attempts on on-demand nodes"),
+    stat("Wasted cost (24h)", f'sum(increase(reelfarm_cost_usd_total{{result="wasted"}}[{W}])) or vector(0)',
+         8, 36, unit="currencyUSD", decimals=4, desc="Duplicate renders and failed attempts"),
+    stat("Cost per frame (24h)", f"{COST} / {FRAMES_DONE}", 12, 36, unit="currencyUSD", decimals=5),
+    stat("CO2e (24h)", CO2, 16, 36, unit="massg", decimals=2,
+         desc="Estimated: energy x grid intensity of asia-south1 (Mumbai)"),
+    stat("CO2e per frame (24h)", f"{CO2} / {FRAMES_DONE}", 20, 36, unit="massg", decimals=3),
+    ts("Cost per hour, by pool", [
+        q('sum by (pool, result) (rate(reelfarm_cost_usd_total[5m])) * 3600', "{{pool}} {{result}}"),
+        q("sum(rate(reelfarm_on_demand_cost_usd_total[5m])) * 3600", "if all on-demand"),
+    ], 0, 40, unit="currencyUSD", desc="USD per hour while rendering. The gap to the 'if all on-demand' line is the spot saving."),
+    ts("CO2e per hour", [
+        q("sum by (pool) (rate(reelfarm_co2_grams_total[5m])) * 3600", "{{pool}}"),
+    ], 12, 40, unit="massg"),
+]
+
 panels.append({
     "type": "table", "title": "Recent jobs (traces)",
     "description": "One trace per job: POST /jobs -> a branch per frame -> worker -> database. Click a trace ID.",
-    "gridPos": {"x": 0, "y": 36, "w": 24, "h": 8},
+    "gridPos": {"x": 0, "y": 48, "w": 24, "h": 8},
     "datasource": {"type": "tempo", "uid": "tempo"},
     "targets": [{"refId": "A", "datasource": {"type": "tempo", "uid": "tempo"}, "queryType": "traceql",
                  "query": '{resource.service.name="reelfarm-api" && name="POST /jobs"}', "limit": 20}],

@@ -1,5 +1,6 @@
 # Render workers: long-running queue consumers on spot nodes.
-# Phase 2: a fixed 3 replicas. Phase 3: KEDA scales this from 0 to N.
+# KEDA owns the replica count (scaledobject.yaml): 0 when the queue is empty.
+# No `replicas:` here, or every `kubectl apply` would reset KEDA's choice.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -7,7 +8,6 @@ metadata:
   namespace: reelfarm
   labels: { app.kubernetes.io/name: worker, app.kubernetes.io/part-of: reelfarm }
 spec:
-  replicas: 3
   selector:
     matchLabels: { app.kubernetes.io/name: worker }
   template:
@@ -18,12 +18,14 @@ spec:
         cloud.google.com/gke-spot: "true"
       tolerations:
         - { key: cloud.google.com/gke-spot, operator: Equal, value: "true", effect: NoSchedule }
+      # On SIGTERM the worker finishes its current frame (~10 s) before exiting.
+      terminationGracePeriodSeconds: 60
       securityContext:
         runAsNonRoot: true
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: worker
-          image: reelfarm-worker:0.2.0
+          image: reelfarm-worker:0.3.0
           args: [work]
           envFrom:
             - secretRef: { name: s3-credentials }

@@ -1,0 +1,23 @@
+# KEDA scales the worker Deployment on the FRAMES queue: 0 when empty,
+# one worker per 5 waiting frames, at most 6. KEDA creates an HPA from this.
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: worker
+  namespace: reelfarm
+spec:
+  scaleTargetRef:
+    name: worker
+  minReplicaCount: 0
+  maxReplicaCount: 6
+  pollingInterval: 5     # seconds between queue checks
+  cooldownPeriod: 60     # seconds of empty queue before going to zero
+  triggers:
+    - type: nats-jetstream
+      metadata:
+        natsServerMonitoringEndpoint: nats-headless.reelfarm.svc.cluster.local:8222  # 8222 is only on the headless Service
+        account: "$G"            # default account (no multi-tenancy in NATS yet)
+        stream: FRAMES
+        consumer: workers
+        lagThreshold: "5"        # frames per worker
+        activationLagThreshold: "0"  # any waiting frame wakes the first worker

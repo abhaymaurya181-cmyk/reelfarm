@@ -59,15 +59,18 @@ real production engineering, not a tutorial.
 - Pin image tags. No `latest`.
 - Only the API writes to Postgres. Workers publish events to NATS.
 - Python projects use `uv` with a committed `uv.lock`.
+- KEDA owns the worker replica count: never set `replicas:` on the worker Deployment.
+- Workers must handle SIGTERM: finish the current frame, ack, exit.
 
 ## Commands
 
 ```bash
-make up       # create the kind cluster, storage, NATS and Postgres
+make up       # create the kind cluster, storage, NATS, Postgres and KEDA
 make status   # show nodes and pods
 make render-one  # Phase 1 demo: render one frame on a spot node (also creates the demo scene)
-make deploy      # build + deploy the API and the 3 queue workers
+make deploy      # build + deploy the API, the workers and their KEDA ScaledObject
 make submit-job  # Phase 2 demo: submit a 20-frame job and watch it finish
+make watch       # Phase 3 demo: queue length and worker count every 2 s
 make down     # delete the cluster
 ```
 
@@ -76,7 +79,7 @@ make down     # delete the cluster
 ```
 api/            job API: FastAPI, SQLAlchemy, Alembic migrations, event recorder
 worker/         render worker image: Blender + Python wrapper, queue worker, scene generator
-infra/helm/     Helm values for NATS and CloudNativePG
+infra/helm/     Helm values for NATS, CloudNativePG and KEDA
 infra/kind/     kind cluster config
 infra/k8s/      Kubernetes manifests, one folder per component
 scripts/        cluster and demo scripts

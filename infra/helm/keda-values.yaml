@@ -1,0 +1,7 @@
+# KEDA (chart keda 2.21.1). Control-plane pieces stay off the spot nodes.
+nodeSelector:
+  reelfarm.io/pool: on-demand
+resources:
+  operator: { requests: { cpu: 50m, memory: 100Mi }, limits: { memory: 500Mi } }
+  metricServer: { requests: { cpu: 50m, memory: 100Mi }, limits: { memory: 500Mi } }
+  webhooks: { requests: { cpu: 20m, memory: 64Mi }, limits: { memory: 256Mi } }

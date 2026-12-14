@@ -52,14 +52,17 @@ for bucket in scenes frames; do
 done
 echo "s3.bucket.list" | kubectl -n "$NS" exec -i deploy/seaweedfs -- weed shell -master=localhost:9333
 
-# 6. Queue (NATS JetStream) and database (CloudNativePG + a Postgres cluster)
+# 6. Queue (NATS JetStream), database (CloudNativePG + a Postgres cluster), autoscaler (KEDA)
 command -v helm >/dev/null || { echo "Missing: helm"; exit 1; }
 helm repo add nats https://nats-io.github.io/k8s/helm/charts/ >/dev/null 2>&1 || true
 helm repo add cnpg https://cloudnative-pg.github.io/charts >/dev/null 2>&1 || true
+helm repo add kedacore https://kedacore.github.io/charts >/dev/null 2>&1 || true
 helm upgrade --install nats nats/nats --version 2.15.3 -n "$NS" \
   -f infra/helm/nats-values.yaml --wait --timeout 10m
 helm upgrade --install cnpg cnpg/cloudnative-pg --version 0.30.0 -n cnpg-system --create-namespace \
   -f infra/helm/cnpg-values.yaml --wait --timeout 10m
+helm upgrade --install keda kedacore/keda --version 2.21.1 -n keda --create-namespace \
+  -f infra/helm/keda-values.yaml --wait --timeout 10m
 kubectl apply -f infra/k8s/postgres/cluster.yaml
 echo "Waiting for Postgres..."
 kubectl -n "$NS" wait --for=condition=Ready cluster/reelfarm-db --timeout=600s

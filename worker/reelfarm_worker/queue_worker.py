@@ -6,11 +6,16 @@ Fault tolerance comes from JetStream acks:
   expires on a slow frame;
 - if this pod dies, the heartbeats stop and the frame is redelivered to another
   worker after at most 30 s.
+
+Gentle stop (Phase 3): on SIGTERM (KEDA scaling down, or a spot node being
+reclaimed) the worker stops fetching, finishes the frame it has, acks it and
+exits. Kubernetes waits `terminationGracePeriodSeconds` for this.
 """
 
 import asyncio
 import json
 import os
+import signal
 import tempfile
 from pathlib import Path
 
@@ -81,12 +86,28 @@ async def run() -> None:
             event("waiting_for_stream", error=str(e))
             await asyncio.sleep(3)
 
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        loop.add_signal_handler(sig, lambda s=sig: (event("stop_requested", signal=s.name), stop.set()))
+
     s3 = storage.client()
     event("worker_ready", blender=blender.version(), threads=blender.threads())
-    while True:
+    done = 0
+    while not stop.is_set():
         try:
             msgs = await sub.fetch(1, timeout=5)
         except (NatsTimeout, TimeoutError):
-            continue  # queue empty: keep polling (Phase 3: KEDA scales us to zero instead)
+            continue  # queue empty; KEDA scales us to zero after the cooldown
         for msg in msgs:
-            await handle(js, s3, msg)
+            if stop.is_set():
+                await msg.nak()  # fetched just as we were told to stop: hand it back now
+                continue
+            await handle(js, s3, msg)  # never cut short: finish, upload, ack
+            done += 1
+
+    # Events were confirmed by JetStream (js.publish waits for the reply); flush
+    # sends the last ack. Not drain(): it waits ~30 s on the pull subscription.
+    await nc.flush()
+    await nc.close()
+    event("worker_stopped", frames_done=done)

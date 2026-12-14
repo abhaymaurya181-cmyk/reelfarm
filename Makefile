@@ -1,6 +1,6 @@
-.PHONY: up down status render-one deploy submit-job
+.PHONY: up down status render-one deploy submit-job watch
 
-up:      ## Create the kind cluster and storage
+up:      ## Create the kind cluster, storage, NATS, Postgres and KEDA
 	./scripts/cluster-up.sh
 
 down:    ## Delete the kind cluster
@@ -18,3 +18,6 @@ deploy:      ## Build + deploy the API and workers
 
 submit-job:  ## Phase 2 demo: submit a 20-frame job and watch it finish
 	./scripts/submit-job.sh 20
+
+watch:       ## Phase 3 demo: queue length and worker count every 2 s (Ctrl-C to stop)
+	./scripts/watch.sh

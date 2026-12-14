@@ -5,7 +5,7 @@
 | 0 | Setup | ✅ done 2026-12-13 |
 | 1 | One frame | ✅ done 2026-12-13 |
 | 2 | Jobs and queue | ✅ done 2026-12-14 |
-| 3 | Scale to zero | ⚪ |
+| 3 | Scale to zero | ✅ done 2026-12-14 |
 | 4 | Chaos | ⚪ |
 | 5 | Observability | ⚪ |
 | 6 | Cost and carbon | ⚪ |
@@ -201,3 +201,69 @@ make submit-job    # 20 frames
 
 ### Next
 Phase 3: KEDA scales workers on queue length, from zero to N and back to zero.
+
+
+---
+
+## Phase 3: Scale to zero (2026-12-14)
+
+### Built
+- ADR 0004: KEDA scales the Phase 2 worker Deployment; workers stop gently.
+- **KEDA** 2.21.1 (Helm, on-demand node), installed by `cluster-up.sh`.
+- `infra/k8s/worker/scaledobject.yaml`: KEDA's `nats-jetstream` scaler reads
+  the `workers` consumer lag from the NATS monitoring port. 0 to 6 workers, one
+  per 5 waiting frames, checks every 5 s, goes to 0 after 60 s idle. KEDA
+  creates the HPA (`keda-hpa-worker`) from this.
+- The worker Deployment has no `replicas:` any more (KEDA owns it) and
+  `terminationGracePeriodSeconds: 60`.
+- **Gentle stop** (`reelfarm-worker:0.3.0`): on SIGTERM the worker stops
+  fetching, finishes its frame, uploads, acks and exits. A frame fetched just as
+  the stop comes in is handed back at once (`nak`).
+- `make watch` (`scripts/watch.sh`): waiting frames, frames being rendered,
+  worker count and pods per node, every 2 s.
+
+### Demo
+```bash
+make watch         # terminal 1
+make submit-job    # terminal 2
+```
+Workers go 0 → 4 → 0.
+
+### Verified
+- **0 → 4 → 0.** Empty queue: 0 worker pods. A 20-frame job woke the first
+  worker in about 4 s and reached 4 (20 ÷ 5) about 15 s in. 20/20 done, no retries,
+  frames on both spot nodes. Back to 0 about 60 s after the last frame.
+- **SIGTERM mid-render** (`kubectl delete pod`, the same signal a scale-down or a
+  spot reclaim sends): the log shows `stop_requested` 1 s into frame 1, then
+  `frame_done`, then `worker_stopped`. No retry; the job finished 10/10.
+- **Idle pods exit in about 2 s** after KEDA sets replicas to 0.
+
+### Learned
+- **KEDA = HPA + outside metrics + zero.** It owns 0 ↔ 1 itself and hands
+  1 ↔ N to an HPA it creates. The HPA alone has `minReplicas: 1`.
+- **Don't set `replicas:` in a scaled Deployment.** Every `kubectl apply`
+  would reset it and fight the autoscaler.
+- **Python as PID 1 ignores SIGTERM** unless it installs a handler. The old
+  worker was always killed after the grace period. Now
+  `loop.add_signal_handler` turns SIGTERM into "finish and leave".
+- **`nc.drain()` waited 30 s** on the pull subscription before exiting. Every
+  event is already confirmed by JetStream, so `flush()` + `close()` is
+  enough: idle pods went from 33 s to 2 s.
+- **The NATS monitoring port (8222) is only on the `nats-headless` Service.**
+  With the normal Service, KEDA timed out and the ScaledObject stayed not
+  Ready. It still looked like it worked, because "no metric" also means 0.
+- **More workers on one laptop = slower frames.** 1 worker: ~10 s per frame;
+  4 workers: 16–21 s, because they share the same 12 host cores. Wall time is
+  not a fixed property of a frame. This matters for cost in Phase 6.
+
+### Known limits (fix later)
+- A scale-down from N to fewer workers mid-job uses the HPA's default 5-minute
+  window, so in practice workers drop only at the end. The gentle stop makes an
+  earlier drop safe; tuning `advanced.horizontalPodAutoscalerConfig` is left
+  for when jobs get long.
+- Locally, `maxReplicaCount` 6 is a CPU guess, not tied to the node pool.
+  On GKE the cluster autoscaler adds spot nodes for pending pods (Phase 8).
+
+### Next
+Phase 4: chaos. Kill spot nodes and pods mid-job (like a spot preemption) and
+prove no frame is lost or rendered twice.

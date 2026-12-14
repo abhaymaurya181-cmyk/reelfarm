@@ -1,6 +1,6 @@
 [project]
 name = "reelfarm-worker"
-version = "0.2.0"
+version = "0.3.0"
 description = "ReelFarm render worker: Blender + queue consumer"
 requires-python = ">=3.12,<3.13"
 dependencies = [

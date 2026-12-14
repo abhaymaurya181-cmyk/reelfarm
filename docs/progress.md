@@ -692,6 +692,8 @@ make gke-down
 - One zone, so a zone outage stops the farm.
 - `gke-up` deploys from a laptop; GitOps (Argo CD) would make the cluster pull.
 - Postgres has one instance and no backups to GCS.
+- Torn down after the demo with `make gke-down`. Lesson: deleting a cluster leaves
+  PVC disks behind, so `gke-down` now deletes the namespaces first and waits for them.
 
 ### Next
 Phase 9: polish. README with an architecture diagram, a recorded demo, and a

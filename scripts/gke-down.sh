@@ -10,8 +10,22 @@ source scripts/gcp-env.sh
 export GOOGLE_OAUTH_ACCESS_TOKEN=$(gcloud auth print-access-token)
 TF="terraform -chdir=infra/terraform"
 $TF init -input=false -reconfigure -backend-config="bucket=$GCP_PROJECT_ID-tfstate" >/dev/null
-# Helm-made load balancers/disks would block network deletion; we make none
-# (no Ingress, no LoadBalancer Services). PVC disks go with the cluster.
+
+# Deleting a cluster does NOT delete the disks behind PersistentVolumeClaims:
+# they would stay as orphaned, billed disks. Delete the namespaces (and so their
+# PVCs) first, and wait until the CSI driver has removed every pvc-* disk.
+if [[ -f "$GKE_KUBECONFIG" ]] && KUBECONFIG=$GKE_KUBECONFIG kubectl get ns >/dev/null 2>&1; then
+  echo "==> Deleting namespaces and their persistent disks"
+  KUBECONFIG=$GKE_KUBECONFIG kubectl delete ns reelfarm monitoring --ignore-not-found --wait=true --timeout=10m
+  for _ in $(seq 60); do
+    [[ -z $(gcloud compute disks list --filter="name~^pvc-" --format="value(name)") ]] && break
+    sleep 10
+  done
+fi
+# A token lives ~1 h; get a fresh one so a slow cluster delete doesn't outlive it.
+export GOOGLE_OAUTH_ACCESS_TOKEN=$(gcloud auth print-access-token)
+# We make no load balancers (no Ingress, no LoadBalancer Services), so nothing
+# outside Terraform blocks deleting the network.
 $TF destroy -input=false -auto-approve
 
 # CI's image job runs only while these repo variables exist.

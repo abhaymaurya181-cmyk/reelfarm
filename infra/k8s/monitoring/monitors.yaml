@@ -1,0 +1,32 @@
+# What Prometheus scrapes from ReelFarm. The Prometheus Operator turns these
+# into scrape config (like Kyverno turning a policy into admission checks).
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: api
+  namespace: reelfarm
+spec:
+  selector:
+    matchLabels: { app.kubernetes.io/name: api }
+  endpoints:
+    - port: http
+      path: /metrics/    # FastAPI mount: /metrics redirects here
+      interval: 15s
+---
+# Workers have no Service (nobody calls them), so scrape the pods directly.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: worker
+  namespace: reelfarm
+spec:
+  selector:
+    matchLabels: { app.kubernetes.io/name: worker }
+  podMetricsEndpoints:
+    - port: metrics
+      interval: 15s
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_node_name]
+          targetLabel: node
+        - sourceLabels: [__meta_kubernetes_pod_name]
+          targetLabel: pod

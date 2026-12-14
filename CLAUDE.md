@@ -40,7 +40,7 @@ real production engineering, not a tutorial.
 | State | Postgres (CloudNativePG operator) |
 | Object storage | S3 API: SeaweedFS locally, GCS on GKE |
 | Renderer | Blender (CLI, CPU) |
-| Observability | Prometheus, Grafana, OpenTelemetry |
+| Observability | kube-prometheus-stack (Prometheus, Grafana), OpenTelemetry (Phase 5b) |
 | Cost / carbon | Own per-frame calculation, cross-checked with OpenCost |
 | UI | Next.js + TypeScript |
 | Cloud + IaC | GKE Standard with a spot node pool (min 0), Terraform |
@@ -61,19 +61,23 @@ real production engineering, not a tutorial.
 - Python projects use `uv` with a committed `uv.lock`.
 - KEDA owns the worker replica count: never set `replicas:` on the worker Deployment.
 - Workers must handle SIGTERM: finish the current frame, ack, exit (within 25 s).
+- Metrics: no unbounded label values (no job IDs). Edit the dashboard in
+  `gen_dashboard.py`, never in the Grafana UI.
 - Every delivery of a frame is an `attempts` row; "done" is final. Results must
   be idempotent (fixed output key per frame).
 
 ## Commands
 
 ```bash
-make up       # create the kind cluster, storage, NATS, Postgres and KEDA
+make up       # create the kind cluster, storage, monitoring, NATS, Postgres and KEDA
 make status   # show nodes and pods
 make render-one  # Phase 1 demo: render one frame on a spot node (also creates the demo scene)
 make deploy      # build + deploy the API, the workers and their KEDA ScaledObject
 make submit-job  # Phase 2 demo: submit a 20-frame job and watch it finish
 make watch       # Phase 3 demo: queue length and worker count every 2 s
 make chaos       # Phase 4 demo: 5 failure scenarios, each must PASS
+make grafana     # Phase 5: Grafana on http://localhost:3000 (password in .env)
+make dashboard   # regenerate the dashboard ConfigMap from gen_dashboard.py and apply
 make down     # delete the cluster
 ```
 
@@ -82,7 +86,8 @@ make down     # delete the cluster
 ```
 api/            job API: FastAPI, SQLAlchemy, Alembic migrations, event recorder
 worker/         render worker image: Blender + Python wrapper, queue worker, scene generator
-infra/helm/     Helm values for NATS, CloudNativePG and KEDA
+infra/helm/     Helm values for NATS, CloudNativePG, KEDA and kube-prometheus-stack
+infra/k8s/monitoring/  ServiceMonitor/PodMonitor + dashboard as code (gen_dashboard.py)
 infra/kind/     kind cluster config
 infra/k8s/      Kubernetes manifests, one folder per component
 scripts/        cluster and demo scripts

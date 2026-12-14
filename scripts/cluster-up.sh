@@ -30,6 +30,11 @@ if [[ ! -f .env ]]; then
   sed -i "s|^S3_SECRET_KEY=.*|S3_SECRET_KEY=$(openssl rand -hex 20)|" .env
   echo "Wrote local dev credentials to .env"
 fi
+# Added in Phase 5: older .env files may not have it yet.
+grep -q '^GRAFANA_ADMIN_PASSWORD=.' .env || {
+  sed -i '/^GRAFANA_ADMIN_PASSWORD=/d' .env
+  echo "GRAFANA_ADMIN_PASSWORD=$(openssl rand -hex 12)" >> .env
+}
 set -a; source .env; set +a
 
 # 4. Storage
@@ -52,8 +57,18 @@ for bucket in scenes frames; do
 done
 echo "s3.bucket.list" | kubectl -n "$NS" exec -i deploy/seaweedfs -- weed shell -master=localhost:9333
 
-# 6. Queue (NATS JetStream), database (CloudNativePG + a Postgres cluster), autoscaler (KEDA)
+# 6. Monitoring first: the charts below create PodMonitors, which need its CRDs.
 command -v helm >/dev/null || { echo "Missing: helm"; exit 1; }
+helm repo add prometheus-community https://prometheus-community.github.io/helm-charts >/dev/null 2>&1 || true
+kubectl create namespace monitoring --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+kubectl -n monitoring create secret generic grafana-admin \
+  --from-literal=admin-user=admin --from-literal=admin-password="$GRAFANA_ADMIN_PASSWORD" \
+  --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+helm upgrade --install monitoring prometheus-community/kube-prometheus-stack --version 96.2.1 \
+  -n monitoring -f infra/helm/monitoring-values.yaml --wait --timeout 15m
+kubectl apply -f infra/k8s/monitoring/
+
+# 7. Queue (NATS JetStream), database (CloudNativePG + a Postgres cluster), autoscaler (KEDA)
 helm repo add nats https://nats-io.github.io/k8s/helm/charts/ >/dev/null 2>&1 || true
 helm repo add cnpg https://cloudnative-pg.github.io/charts >/dev/null 2>&1 || true
 helm repo add kedacore https://kedacore.github.io/charts >/dev/null 2>&1 || true
@@ -68,5 +83,6 @@ echo "Waiting for Postgres..."
 kubectl -n "$NS" wait --for=condition=Ready cluster/reelfarm-db --timeout=600s
 
 echo
-echo "Ready. Reach S3 from your laptop with:"
+echo "Ready. Grafana: make grafana (user admin, password GRAFANA_ADMIN_PASSWORD in .env)"
+echo "Reach S3 from your laptop with:"
 echo "  kubectl -n $NS port-forward svc/seaweedfs 8333:8333"

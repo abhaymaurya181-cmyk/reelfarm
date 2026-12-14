@@ -7,6 +7,7 @@ EVENTS  (limits, 7d)  render.events.<job>   started / done / failed, from worker
 import asyncio
 import json
 import logging
+from datetime import datetime, timezone
 
 import nats
 from nats.js import JetStreamContext
@@ -15,8 +16,9 @@ from nats.js.api import (
 )
 from nats.js.errors import NotFoundError
 
+from . import metrics
 from .db import Session
-from .events import apply_event
+from .events import apply_event, parse_ts
 
 log = logging.getLogger("reelfarm.queue")
 
@@ -62,6 +64,7 @@ async def publish_frames(js: JetStreamContext, job_id: str, scene_key: str,
         # Msg-Id lets JetStream drop duplicates if we retry a publish.
         await js.publish(FRAMES_SUBJECT, json.dumps(body).encode(),
                          headers={"Nats-Msg-Id": f"{job_id}:{f}"})
+        metrics.FRAMES.inc()
 
 
 async def record_events(js: JetStreamContext, stop: asyncio.Event) -> None:
@@ -76,8 +79,16 @@ async def record_events(js: JetStreamContext, stop: asyncio.Event) -> None:
             try:
                 ev = json.loads(msg.data)
                 async with Session.begin() as session:
-                    await apply_event(session, ev)
+                    news = await apply_event(session, ev)
                 await msg.ack()  # ack only after the database commit
+                # Metrics only after the commit, so a retried event is not counted twice.
+                metrics.EVENTS.labels(ev["type"]).inc()
+                if news["retry"]:
+                    metrics.RETRIES.inc()
+                if news["wasted_seconds"]:
+                    metrics.WASTED.inc(news["wasted_seconds"])
+                if sent := parse_ts(ev.get("ts")):
+                    metrics.EVENT_LAG.observe((datetime.now(timezone.utc) - sent).total_seconds())
             except Exception:
                 log.exception("could not apply event; it will be redelivered")
                 await msg.nak(delay=5)

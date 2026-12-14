@@ -1,0 +1,61 @@
+# kube-prometheus-stack 96.2.1: Prometheus Operator, Prometheus, Grafana,
+# kube-state-metrics, node-exporter. Local sizes; everything but node-exporter
+# on the on-demand node.
+alertmanager:
+  enabled: false   # alert rules come later (Phase 9)
+
+prometheus:
+  prometheusSpec:
+    retention: 2d
+    scrapeInterval: 15s
+    nodeSelector: { reelfarm.io/pool: on-demand }
+    resources:
+      requests: { cpu: 100m, memory: 400Mi }
+      limits: { memory: 1Gi }
+    # Pick up every ServiceMonitor/PodMonitor in the cluster, not only the
+    # ones labelled with this Helm release.
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          accessModes: [ReadWriteOnce]
+          resources: { requests: { storage: 5Gi } }
+
+prometheusOperator:
+  nodeSelector: { reelfarm.io/pool: on-demand }
+  resources:
+    requests: { cpu: 50m, memory: 100Mi }
+    limits: { memory: 256Mi }
+  admissionWebhooks:
+    patch:
+      nodeSelector: { reelfarm.io/pool: on-demand }
+
+kube-state-metrics:
+  nodeSelector: { reelfarm.io/pool: on-demand }
+
+grafana:
+  nodeSelector: { reelfarm.io/pool: on-demand }
+  admin:
+    existingSecret: grafana-admin   # created by cluster-up.sh from .env
+    userKey: admin-user
+    passwordKey: admin-password
+  testFramework:
+    enabled: false
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 384Mi }
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard   # ConfigMaps with this label become dashboards
+      searchNamespace: ALL
+      folderAnnotation: grafana_folder
+      provider: { foldersFromFilesStructure: true }
+
+# Control-plane components kind does not expose; skip to avoid "down" targets.
+kubeControllerManager: { enabled: false }
+kubeScheduler: { enabled: false }
+kubeEtcd: { enabled: false }
+kubeProxy: { enabled: false }

@@ -41,45 +41,55 @@ def parse_ts(value: str | None) -> datetime | None:
     return datetime.fromisoformat(value) if value else None
 
 
-async def record_attempt(session: AsyncSession, ev: dict, counted: bool) -> None:
-    """Upsert the row for this delivery. Events for one attempt can repeat."""
+async def record_attempt(session: AsyncSession, ev: dict, counted: bool) -> dict:
+    """Upsert the row for this delivery. Events for one attempt can repeat.
+
+    Returns what is new, for metrics: {"retry": bool, "wasted_seconds": float}.
+    """
     key = (ev["job_id"], ev["frame"], ev.get("attempt", 0))
+    news = {"retry": False, "wasted_seconds": 0.0}
     row = await session.get(Attempt, key)
     if row is None:
         row = Attempt(job_id=key[0], frame=key[1], attempt=key[2], status="started")
         session.add(row)
+        news["retry"] = key[2] > 1
     row.node = ev.get("node", row.node)
     row.pod = ev.get("pod", row.pod)
     if ev["type"] == "started":
         row.started_at = row.started_at or parse_ts(ev.get("ts"))
-        return
+        return news
     if row.status in FINAL:
-        return  # duplicate done/failed for this attempt
+        return news  # duplicate done/failed for this attempt
     row.status = ev["type"]
     row.finished_at = parse_ts(ev.get("ts"))
     if ev["type"] == "done":
         row.wall_seconds = ev.get("wall_seconds")
         row.cpu_seconds = ev.get("cpu_seconds")
         row.counted = counted
+        if not counted:
+            news["wasted_seconds"] = row.wall_seconds or 0.0  # rendered twice
     else:
         row.error = ev.get("error")
+        if row.started_at and row.finished_at:
+            news["wasted_seconds"] = (row.finished_at - row.started_at).total_seconds()
+    return news
 
 
-async def apply_event(session: AsyncSession, ev: dict) -> None:
+async def apply_event(session: AsyncSession, ev: dict) -> dict:
     frame = await session.get(Frame, (ev["job_id"], ev["frame"]))
     if frame is None:
-        return  # unknown frame (e.g. job deleted): ignore
+        return {"retry": False, "wasted_seconds": 0.0}  # unknown frame (e.g. job deleted)
     job = await session.get(Job, ev["job_id"])
 
     attempt = ev.get("attempt", 0)
     stale = attempt < frame.attempts
     first_done = ev["type"] == "done" and frame.status != "done"
-    await record_attempt(session, ev, counted=first_done)
+    news = await record_attempt(session, ev, counted=first_done)
 
     new_status = next_frame_status(frame.status, ev["type"], ev.get("final", False), stale)
     if new_status == frame.status and (frame.status in FINAL or stale):
         await session.flush()
-        return  # duplicate, late or stale event: only the attempt row changed
+        return news  # duplicate, late or stale event: only the attempt row changed
 
     frame.status = new_status
     frame.attempts = max(frame.attempts, ev.get("attempt", 0))
@@ -104,6 +114,7 @@ async def apply_event(session: AsyncSession, ev: dict) -> None:
 
     await session.flush()
     await update_job_status(session, job)
+    return news
 
 
 async def update_job_status(session: AsyncSession, job: Job) -> None:

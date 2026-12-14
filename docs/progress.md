@@ -7,7 +7,8 @@
 | 2 | Jobs and queue | ✅ done 2026-12-14 |
 | 3 | Scale to zero | ✅ done 2026-12-14 |
 | 4 | Chaos | ✅ done 2026-12-14 |
-| 5 | Observability | ⚪ |
+| 5 | Observability (metrics) | ✅ done 2026-12-14 |
+| 5b | Traces | ⚪ |
 | 6 | Cost and carbon | ⚪ |
 | 7 | Dashboard | ⚪ |
 | 8 | GKE | ⚪ |
@@ -345,3 +346,75 @@ frame: each frame failed after exactly 5 attempts, and the job is marked failed.
 ### Next
 Phase 5: observability. Prometheus + Grafana for queue depth, workers,
 frame times and errors; OpenTelemetry traces from API to worker.
+
+
+---
+
+## Phase 5: Observability, metrics (2026-12-14)
+
+### Built
+- ADR 0006: kube-prometheus-stack, `prometheus_client`, no job IDs in labels,
+  dashboard as code.
+- **kube-prometheus-stack** 96.2.1 in the `monitoring` namespace: Prometheus
+  (2 days, 5 Gi), Grafana, kube-state-metrics, node-exporter. Alertmanager off.
+  Installed by `cluster-up.sh` before NATS (NATS's PodMonitor needs the CRDs).
+  Grafana admin password generated into `.env`.
+- **NATS exporter sidecar** with `-jsz=all`: frames waiting / in flight per
+  consumer.
+- **API `/metrics`** (`reelfarm-api:0.3.0`): jobs and frames submitted, events
+  recorded by type, retries, wasted render seconds, event lag (worker → DB).
+  Counted only after the DB commit, so a retried event is not counted twice.
+- **Worker `/metrics` on :9000** (`reelfarm-worker:0.4.0`): frames done/failed,
+  render-seconds histogram, CPU seconds, `busy` (1 while rendering).
+- `ServiceMonitor` (API) and `PodMonitor` (workers; they have no Service).
+  The PodMonitor adds `node` and `pod` labels from Kubernetes.
+- **Dashboard as code:** `infra/k8s/monitoring/gen_dashboard.py` writes a
+  ConfigMap; Grafana's sidecar loads it. 14 panels: queue, workers
+  (wanted / ready / busy / idle), frames/min by node, render p50/p95, CPU used vs
+  requested, retries / failures / wasted, API event lag, submissions.
+- `make grafana` (http://localhost:3000) and `make dashboard` (regenerate + apply).
+
+### Demo
+```bash
+make grafana         # terminal 1; open http://localhost:3000 → ReelFarm folder
+make submit-job      # terminal 2
+./scripts/chaos.sh 1 # a retry shows up
+```
+
+### Verified
+Every panel's query was run against Prometheus over a 20-frame job plus chaos
+scenario 1. All have data:
+- queue peaked at 19 waiting / 5 rendering; workers 0 → 4 → 0 (wanted, ready
+  and busy all reached 4);
+- frames/min split over both spot nodes (peak 11.5/min); render p50 12.3 s,
+  p95 14.7 s;
+- workers used 6.4 of 8 requested cores at peak;
+- the SIGKILL showed up as 1 retry; API event lag p95 0.2 s.
+- Prometheus targets: 24 monitoring targets + NATS + API, all up.
+
+### Learned
+- **A ServiceMonitor selects Services by their labels**, not the pods'. Our
+  `api` Service had none, so it was silently not scraped. Fixed by labelling it.
+- **Counters in short-lived pods undercount.** A worker can finish frames
+  before its first scrape, and its series vanishes when KEDA removes it. Worker
+  counters said 30.8 frames for 32. Totals now come from the API (long-lived);
+  worker metrics are for rates, render time and `busy`.
+- **Labelled counters don't exist until first used.** "failed" showed NO DATA,
+  not 0. `or vector(0)` fixes the panel.
+- **Idle workers are real:** for the 60 s KEDA cooldown, all 4 workers are
+  ready but not busy. That is paid-for idle time, which Phase 6 will price.
+- **Used vs requested CPU:** workers used ~6.4 of 8 requested cores. The gap
+  is reserved but unused; spot pricing is per requested core.
+- **No job IDs in labels.** Each label value is a time series; per-job detail
+  stays in Postgres.
+
+### Known limits (fix later)
+- Wasted render seconds in metrics only include what workers report (duplicate
+  "done" or a failure). Work lost in a crash is estimated only by the chaos
+  checker. Heartbeat timestamps per attempt would fix both.
+- No alert rules yet (Phase 9).
+- Grafana's default Alertmanager datasource is present but unused.
+
+### Next
+Phase 5b: OpenTelemetry traces. One trace per frame: `POST /jobs` → NATS
+(trace context in message headers) → worker render + upload → event → DB.

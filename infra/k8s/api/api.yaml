@@ -20,7 +20,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       initContainers:
         - name: migrate
-          image: reelfarm-api:0.2.0
+          image: reelfarm-api:0.3.0
           command: [alembic, upgrade, head]
           env: &env
             - name: DATABASE_URL
@@ -32,7 +32,7 @@ spec:
             capabilities: { drop: [ALL] }
       containers:
         - name: api
-          image: reelfarm-api:0.2.0
+          image: reelfarm-api:0.3.0
           ports: [{ name: http, containerPort: 8000 }]
           env: *env
           readinessProbe:
@@ -51,6 +51,7 @@ kind: Service
 metadata:
   name: api
   namespace: reelfarm
+  labels: { app.kubernetes.io/name: api, app.kubernetes.io/part-of: reelfarm }  # the ServiceMonitor selects on these
 spec:
   selector: { app.kubernetes.io/name: api }
   ports: [{ name: http, port: 8000, targetPort: http }]

@@ -29,8 +29,9 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: worker
-          image: reelfarm-worker:0.3.0
+          image: reelfarm-worker:0.4.0
           args: [work]
+          ports: [{ name: metrics, containerPort: 9000 }]
           envFrom:
             - secretRef: { name: s3-credentials }
           env:

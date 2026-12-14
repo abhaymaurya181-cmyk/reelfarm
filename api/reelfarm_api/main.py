@@ -4,6 +4,7 @@ POST /jobs        submit a render job (scene + frame range + samples)
 GET  /jobs        list jobs with progress
 GET  /jobs/{id}   one job with every frame
 GET  /jobs/{id}/attempts  every delivery of every frame, incl. wasted re-renders
+GET  /metrics     Prometheus metrics
 """
 
 import asyncio
@@ -14,10 +15,11 @@ from datetime import datetime
 
 import nats
 from fastapi import FastAPI, HTTPException
+from prometheus_client import make_asgi_app
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import func, select, text
 
-from . import queue
+from . import metrics, queue
 from .config import settings
 from .db import Session, engine
 from .models import Attempt, Frame, Job
@@ -40,7 +42,8 @@ async def lifespan(app: FastAPI):
     await engine.dispose()
 
 
-app = FastAPI(title="ReelFarm", version="0.2.0", lifespan=lifespan)
+app = FastAPI(title="ReelFarm", version="0.3.0", lifespan=lifespan)
+app.mount("/metrics", make_asgi_app())
 
 
 class JobIn(BaseModel):
@@ -131,6 +134,7 @@ async def create_job(body: JobIn) -> JobOut:
     # Rows are committed first, then frames are queued. If publishing fails here
     # the job stays "queued" (an outbox table would close this gap; see progress.md).
     await queue.publish_frames(app.state.js, str(job.id), job.scene_key, job.samples, frames)
+    metrics.JOBS.inc()
     return to_out(job, {"queued": len(frames), "rendering": 0, "done": 0, "failed": 0})
 
 

@@ -22,7 +22,7 @@ from pathlib import Path
 import nats
 from nats.errors import TimeoutError as NatsTimeout
 
-from . import blender, storage
+from . import blender, metrics, storage
 from .log import event, now
 from .render import render_and_upload
 
@@ -51,6 +51,7 @@ async def handle(js, s3, msg) -> None:
     await publish_event(js, {"type": "started", **base})
 
     beat = asyncio.create_task(heartbeat(msg))
+    metrics.BUSY.set(1)
     try:
         with tempfile.TemporaryDirectory() as tmp:
             record = await asyncio.to_thread(
@@ -60,6 +61,7 @@ async def handle(js, s3, msg) -> None:
     except Exception as e:  # Blender error, missing scene, S3 error...
         final = attempt >= MAX_DELIVER
         await publish_event(js, {"type": "failed", "final": final, "error": str(e)[-2000:], **base})
+        metrics.FRAMES.labels("failed").inc()
         if final:
             await msg.term()            # give up: never redeliver
         else:
@@ -67,10 +69,14 @@ async def handle(js, s3, msg) -> None:
         return
     finally:
         beat.cancel()
+        metrics.BUSY.set(0)
 
     await publish_event(js, {"type": "done", **base, **{k: record[k] for k in (
         "wall_seconds", "cpu_seconds", "output_key", "threads")}})
     await msg.ack()  # only now does the frame leave the queue
+    metrics.FRAMES.labels("done").inc()
+    metrics.RENDER_SECONDS.observe(record["wall_seconds"])
+    metrics.CPU_SECONDS.inc(record["cpu_seconds"] or 0)
 
 
 async def run() -> None:
@@ -92,6 +98,7 @@ async def run() -> None:
         loop.add_signal_handler(sig, lambda s=sig: (event("stop_requested", signal=s.name), stop.set()))
 
     s3 = storage.client()
+    metrics.serve()
     event("worker_ready", blender=blender.version(), threads=blender.threads())
     done = 0
     while not stop.is_set():

@@ -52,6 +52,7 @@ Each phase ends in a demo.
 | 3 | Scale to zero | KEDA added; watch workers go 0 → N → 0 in k9s |
 | 4 | Chaos | SIGTERM handling, retries, max attempts; `chaos.sh` kills a node and every frame still completes |
 | 5 | Observability | Metrics + Grafana: queue depth, frames/min, render time, idle workers |
+| 5b | Traces | OpenTelemetry: one trace per frame, API → NATS → worker → DB |
 | 6 | Cost and carbon | Per-frame cost and CO2, spot vs on-demand savings, `METHODOLOGY.md` |
 | 7 | Dashboard | Next.js UI: jobs, live frame grid, cost and carbon views |
 | 8 | GKE | Terraform, spot node pool, Artifact Registry, CI; full demo in the cloud |

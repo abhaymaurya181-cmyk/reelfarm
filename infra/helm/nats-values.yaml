@@ -22,3 +22,22 @@ container:
 
 natsBox:
   enabled: false   # debug toolbox; not needed, saves an image pull
+
+# Phase 5: Prometheus exporter sidecar. -jsz=all adds JetStream stream and
+# consumer metrics (frames waiting, frames in flight, redeliveries).
+promExporter:
+  enabled: true
+  podMonitor:
+    enabled: true
+  merge:
+    args:
+      - -port=7777
+      - -connz
+      - -varz
+      - -jsz=all
+      - -prefix=nats
+      - -use_internal_server_id
+      - http://localhost:8222/
+    resources:
+      requests: { cpu: 10m, memory: 32Mi }
+      limits: { memory: 64Mi }

@@ -1,4 +1,4 @@
-.PHONY: up down status render-one deploy submit-job watch chaos
+.PHONY: up down status render-one deploy submit-job watch chaos grafana dashboard
 
 up:      ## Create the kind cluster, storage, NATS, Postgres and KEDA
 	./scripts/cluster-up.sh
@@ -24,3 +24,11 @@ watch:       ## Phase 3 demo: queue length and worker count every 2 s (Ctrl-C to
 
 chaos:       ## Phase 4 demo: break pods, nodes and the API mid-job; every frame must still be right
 	./scripts/chaos.sh
+
+grafana:     ## Phase 5: open Grafana on http://localhost:3000 (password in .env)
+	@grep '^GRAFANA_ADMIN_PASSWORD' .env | sed 's/GRAFANA_ADMIN_PASSWORD=/user admin, password /'
+	kubectl -n monitoring port-forward svc/monitoring-grafana 3000:80
+
+dashboard:   ## Regenerate the Grafana dashboard ConfigMap from gen_dashboard.py and apply it
+	python3 infra/k8s/monitoring/gen_dashboard.py
+	kubectl apply -f infra/k8s/monitoring/dashboard-reelfarm.yaml

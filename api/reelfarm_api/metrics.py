@@ -28,3 +28,17 @@ ON_DEMAND_COST = Counter("reelfarm_on_demand_cost_usd_total",
                          "What the same attempts would cost on on-demand nodes, USD", ["pool"])
 ENERGY = Counter("reelfarm_energy_wh_total", "Estimated energy of finished attempts, Wh", ["pool"])
 CO2 = Counter("reelfarm_co2_grams_total", "Estimated CO2e of finished attempts, grams", ["pool"])
+
+# Render-time model in production (ML-3): judged on every finished job that had
+# an estimate. Rising error means drift: new kinds of scenes, or a changed farm.
+PREDICTION_ERROR = Histogram(
+    "reelfarm_prediction_abs_error_ratio",
+    "Finished jobs: |actual - predicted| / actual compute seconds",
+    ["model_version"], buckets=(0.05, 0.1, 0.15, 0.2, 0.3, 0.5, 1.0, 2.0),
+)
+PREDICTION_BIAS = Histogram(
+    "reelfarm_prediction_actual_over_predicted",
+    "Finished jobs: actual / predicted compute seconds (above 1: took longer)",
+    ["model_version"], buckets=(0.5, 0.67, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 2.0, 3.0),
+)
+ESTIMATES = Counter("reelfarm_estimates_total", "Render-time estimates asked of the predictor", ["result"])

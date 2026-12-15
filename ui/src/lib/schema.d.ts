@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/estimate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Estimate Job */
+        post: operations["estimate_job_estimate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/jobs": {
         parameters: {
             query?: never;
@@ -189,6 +206,34 @@ export interface components {
             /** Methodology */
             methodology: string;
         };
+        /** EstimateOut */
+        EstimateOut: {
+            /** Model Version */
+            model_version: string;
+            /** Frames */
+            frames: number;
+            /**
+             * Workers
+             * @description workers expected to render at once
+             */
+            workers: number;
+            /** Seconds Per Frame */
+            seconds_per_frame: number;
+            /**
+             * Compute Seconds
+             * @description sum over frames: what is paid for
+             */
+            compute_seconds: number;
+            /**
+             * Wall Seconds
+             * @description submit to last frame, incl. scale-from-zero
+             */
+            wall_seconds: number;
+            /** Spot Usd */
+            spot_usd: number;
+            /** On Demand Usd */
+            on_demand_usd: number;
+        };
         /** FrameCost */
         FrameCost: {
             /** Frame */
@@ -314,6 +359,10 @@ export interface components {
             samples: number;
             /** Resolution Pct */
             resolution_pct: number;
+            /** Predicted Seconds */
+            predicted_seconds?: number | null;
+            /** Model Version */
+            model_version?: string | null;
             /** Status */
             status: string;
             /** Progress */
@@ -372,6 +421,39 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    estimate_job_estimate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JobIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EstimateOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_jobs_jobs_get: {
         parameters: {
             query?: {

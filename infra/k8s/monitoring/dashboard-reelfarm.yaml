@@ -1263,6 +1263,366 @@ data:
         }
        ],
        "id": 23
+      },
+      {
+       "type": "stat",
+       "title": "Model served",
+       "description": "Version of render-time@champion the predictor is serving. Moves by itself after make train promotes one.",
+       "gridPos": {
+        "x": 0,
+        "y": 56,
+        "w": 4,
+        "h": 4
+       },
+       "targets": [
+        {
+         "expr": "max(reelfarm_predictor_model_version)",
+         "legendFormat": "",
+         "refId": "A",
+         "exemplar": false,
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         },
+         "instant": true
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "none",
+         "decimals": 0,
+         "color": {
+          "mode": "thresholds"
+         },
+         "thresholds": {
+          "mode": "absolute",
+          "steps": [
+           {
+            "color": "blue",
+            "value": null
+           }
+          ]
+         }
+        }
+       },
+       "options": {
+        "reduceOptions": {
+         "calcs": [
+          "lastNotNull"
+         ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+       },
+       "id": 24
+      },
+      {
+       "type": "stat",
+       "title": "Jobs judged (24h)",
+       "description": "Finished jobs that had an estimate at submit",
+       "gridPos": {
+        "x": 4,
+        "y": 56,
+        "w": 4,
+        "h": 4
+       },
+       "targets": [
+        {
+         "expr": "sum(increase(reelfarm_prediction_abs_error_ratio_count[24h])) or vector(0)",
+         "legendFormat": "",
+         "refId": "A",
+         "exemplar": false,
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         },
+         "instant": true
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "none",
+         "decimals": 0,
+         "color": {
+          "mode": "thresholds"
+         },
+         "thresholds": {
+          "mode": "absolute",
+          "steps": [
+           {
+            "color": "blue",
+            "value": null
+           }
+          ]
+         }
+        }
+       },
+       "options": {
+        "reduceOptions": {
+         "calcs": [
+          "lastNotNull"
+         ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+       },
+       "id": 25
+      },
+      {
+       "type": "stat",
+       "title": "Mean error (24h)",
+       "description": "|actual - predicted| / actual compute seconds, averaged over finished jobs. Training: ~11% per frame.",
+       "gridPos": {
+        "x": 8,
+        "y": 56,
+        "w": 4,
+        "h": 4
+       },
+       "targets": [
+        {
+         "expr": "100 * sum(increase(reelfarm_prediction_abs_error_ratio_sum[24h])) / sum(increase(reelfarm_prediction_abs_error_ratio_count[24h]))",
+         "legendFormat": "",
+         "refId": "A",
+         "exemplar": false,
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         },
+         "instant": true
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "percent",
+         "decimals": 0,
+         "color": {
+          "mode": "thresholds"
+         },
+         "thresholds": {
+          "mode": "absolute",
+          "steps": [
+           {
+            "color": "blue",
+            "value": null
+           }
+          ]
+         }
+        }
+       },
+       "options": {
+        "reduceOptions": {
+         "calcs": [
+          "lastNotNull"
+         ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+       },
+       "id": 26
+      },
+      {
+       "type": "stat",
+       "title": "Actual / predicted (24h)",
+       "description": "Above 1: jobs take longer than estimated (bias). Watch it drift.",
+       "gridPos": {
+        "x": 12,
+        "y": 56,
+        "w": 4,
+        "h": 4
+       },
+       "targets": [
+        {
+         "expr": "sum(increase(reelfarm_prediction_actual_over_predicted_sum[24h])) / sum(increase(reelfarm_prediction_abs_error_ratio_count[24h]))",
+         "legendFormat": "",
+         "refId": "A",
+         "exemplar": false,
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         },
+         "instant": true
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "none",
+         "decimals": 2,
+         "color": {
+          "mode": "thresholds"
+         },
+         "thresholds": {
+          "mode": "absolute",
+          "steps": [
+           {
+            "color": "blue",
+            "value": null
+           }
+          ]
+         }
+        }
+       },
+       "options": {
+        "reduceOptions": {
+         "calcs": [
+          "lastNotNull"
+         ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+       },
+       "id": 27
+      },
+      {
+       "type": "stat",
+       "title": "Estimates failed (24h)",
+       "description": "Predictor down or no champion: jobs still run, without an estimate",
+       "gridPos": {
+        "x": 16,
+        "y": 56,
+        "w": 4,
+        "h": 4
+       },
+       "targets": [
+        {
+         "expr": "sum(increase(reelfarm_estimates_total{result=\"failed\"}[24h])) or vector(0)",
+         "legendFormat": "",
+         "refId": "A",
+         "exemplar": false,
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         },
+         "instant": true
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "none",
+         "decimals": 0,
+         "color": {
+          "mode": "thresholds"
+         },
+         "thresholds": {
+          "mode": "absolute",
+          "steps": [
+           {
+            "color": "blue",
+            "value": null
+           }
+          ]
+         }
+        }
+       },
+       "options": {
+        "reduceOptions": {
+         "calcs": [
+          "lastNotNull"
+         ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+       },
+       "id": 28
+      },
+      {
+       "type": "stat",
+       "title": "Predictor p95 latency",
+       "description": "",
+       "gridPos": {
+        "x": 20,
+        "y": 56,
+        "w": 4,
+        "h": 4
+       },
+       "targets": [
+        {
+         "expr": "histogram_quantile(0.95, sum by (le) (rate(reelfarm_predictor_seconds_bucket[5m])))",
+         "legendFormat": "",
+         "refId": "A",
+         "exemplar": false,
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         },
+         "instant": true
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "s",
+         "decimals": 3,
+         "color": {
+          "mode": "thresholds"
+         },
+         "thresholds": {
+          "mode": "absolute",
+          "steps": [
+           {
+            "color": "blue",
+            "value": null
+           }
+          ]
+         }
+        }
+       },
+       "options": {
+        "reduceOptions": {
+         "calcs": [
+          "lastNotNull"
+         ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+       },
+       "id": 29
+      },
+      {
+       "type": "timeseries",
+       "title": "Prediction error per finished job (mean over 30 min windows)",
+       "description": "Drift shows up here first: new kinds of scenes, a busier farm, or a new Blender. Retrain when it rises.",
+       "gridPos": {
+        "x": 0,
+        "y": 60,
+        "w": 24,
+        "h": 8
+       },
+       "targets": [
+        {
+         "expr": "100 * sum by (model_version) (increase(reelfarm_prediction_abs_error_ratio_sum[30m])) / sum by (model_version) (increase(reelfarm_prediction_abs_error_ratio_count[30m]))",
+         "legendFormat": "model v{{model_version}}",
+         "refId": "model v{{model_version}}",
+         "exemplar": false,
+         "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+         },
+         "instant": false
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "percent",
+         "min": 0,
+         "custom": {
+          "fillOpacity": 15,
+          "lineWidth": 2,
+          "showPoints": "never",
+          "stacking": {
+           "mode": "none"
+          }
+         }
+        }
+       },
+       "options": {
+        "legend": {
+         "displayMode": "list",
+         "placement": "bottom"
+        },
+        "tooltip": {
+         "mode": "multi"
+        }
+       },
+       "id": 30
       }
      ]
     }

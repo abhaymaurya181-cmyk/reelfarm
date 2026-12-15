@@ -4,6 +4,7 @@ kind: Kustomization
 resources:
   - ../../k8s
   - ../../k8s/storage
+  - ../../k8s/ml
 configMapGenerator:
   - name: storage
     namespace: reelfarm

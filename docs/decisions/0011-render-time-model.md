@@ -1,6 +1,6 @@
 # 0011: Render-time model: data, training, serving
 
-- **Status:** accepted. ML-1 (data) done; ML-2 (training) and ML-3 (serving) planned.
+- **Status:** accepted. Done: ML-1 (data), ML-2 (training), ML-3 (serving).
 - **Date:** 2026-12-14
 
 ## Context
@@ -48,23 +48,65 @@ jobs, so the data path is the production path. `make dataset` exports
 `ml/data/renders.csv` (committed as a snapshot, with its sha256 logged).
 *Rejected:* synthetic data (not credible).
 
-### Training and tracking (ML-2, planned)
-MLflow, self-hosted in the cluster: runs in our Postgres, models in our object
-storage. scikit-learn gradient boosting, against a baseline (∝ samples × pixels).
-Training runs as a Kubernetes Job (`make train`). **Gate:** a model becomes the
-`champion` only if it beats the current one on held-out **scenes** it never saw
-(split by scene, not by row, so it can't memorise a scene).
+### Training and tracking (ML-2)
+**MLflow, self-hosted in the cluster** (`infra/k8s/ml/`): runs, metrics and the
+registry in a `mlflow` database in our Postgres (a CloudNativePG `Database`); model
+files in `s3://mlflow`, which MLflow serves itself, so clients need no S3 keys.
+There is no login, so a NetworkPolicy lets in only pods labelled
+`reelfarm.io/mlflow-client`; people use `make mlflow` (a port-forward).
 *Rejected:* Weights & Biases (SaaS, needs an account); Kubeflow/Argo (too heavy).
 
-### Serving and monitoring (ML-3, planned)
-A small `predictor` service (FastAPI) loads the `champion` from MLflow and runs as its
-own Deployment. The New job form shows the estimate (time, spot vs on-demand
-cost). After each job, prediction error goes to Prometheus and Grafana, to see drift.
-*Rejected:* KServe (needs Knative/Istio); the model inside the API (couples
-model and app releases).
+**Training is a Kubernetes Job** (`make train`): it reads rows straight from
+Postgres, logs the parameters, the dataset (hash and CSV), cross-validation and
+test metrics, and registers a new model version every run.
+
+**Model:** scikit-learn HistGradientBoosting on log(seconds), with
+`work = samples × pixels` as a feature (trees can't multiply). The baseline is a
+straight line on `work`. Features come from one function (`reelfarm_ml/data.py`)
+that training and serving share, so they can't drift apart.
+
+**Gate:** a version becomes `@champion` only if, on **held-out scenes** (a stable
+hash puts 5 of 20 scenes aside; no model trains on them), it beats both the
+baseline and the current champion (strictly: a tie keeps the old one). Split
+by scene, not by row: frames of one scene look alike, and a row split would let
+the model memorise scenes. First result: 10.9% MAPE vs 14.9% for the baseline.
+
+**One image** (`reelfarm-ml`, 1.7 GB) for the MLflow server, training and the
+predictor: full MLflow is big, and the network is slow, so it is downloaded
+once. kind only: GKE would need a GCS artifact store and the image in the registry.
+
+### Serving and monitoring (ML-3)
+**A `predictor` service** (FastAPI, same image) serves the model with the
+`@champion` alias. Every 30 s it asks MLflow which version that is and swaps in a
+new one only after it has fully loaded, so `make train` promoting a model is the
+deploy. Until a champion exists it isn't ready, and the API says "no estimate".
+Only the API (and Prometheus) may call it.
+*Rejected:* KServe (needs Knative or Istio); the model inside the API (couples
+model and app releases, and a 1.7 GB image).
+
+**The API turns seconds per frame into a plan** (`POST /estimate`,
+`reelfarm_api/estimate.py`):
+- workers = min(frames, KEDA's max);
+- wall time = scale-up + compute / workers;
+- cost = compute priced by the same cost model as real attempts, all-spot vs
+  all-on-demand.
+
+The New job form shows it as you type. Every job stores the estimate made at
+submit (`predicted_seconds`, `model_version`). **An estimate never blocks a job:**
+3 s timeout, and any failure means "no estimate".
+
+**Monitoring in production:** when a job finishes, the API compares the estimate
+with what the kept frames took. It records |error| and actual/predicted as
+Prometheus histograms labelled by model version, shown in Grafana ("Render-time
+model" row). Rising error is drift: retrain.
 
 ## Consequences
 
-- Migrations 0004 and 0005; API and worker 0.8.0, UI 0.2.0.
+- Migrations 0004 and 0005; API and worker 0.8.0, UI 0.2.0; ml 0.1.0.
 - Workers may list pods in their namespace (a Role), to count CPU sharing.
 - Old jobs have no features and are left out of training.
+- MLflow 3 starts ~8 background job workers for its GenAI features (~2.7 GB in
+  all; it was OOM-killed at 1 GiB). `MLFLOW_SERVER_ENABLE_JOB_EXECUTION=false`
+  brings the server to ~0.5 GB.
+- The training Job reads the app database with the app user. A read-only role
+  would be tighter; it's fine for one local cluster.

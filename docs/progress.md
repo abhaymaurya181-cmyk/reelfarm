@@ -14,8 +14,8 @@
 | 8 | GKE | ✅ done 2026-12-14 |
 | 9 | Polish | ✅ done 2026-12-14 |
 | ML-1 | Render-time model: data | ✅ done 2026-12-14 |
-| ML-2 | Render-time model: training + MLflow | ⚪ |
-| ML-3 | Render-time model: serving + monitoring | ⚪ |
+| ML-2 | Render-time model: training + MLflow | ✅ done 2026-12-14 |
+| ML-3 | Render-time model: serving + monitoring | ✅ done 2026-12-15 |
 
 ---
 
@@ -816,4 +816,102 @@ every frame exactly once     PASS
 ### Next
 ML-2: MLflow in the cluster, training as a Kubernetes Job, baseline vs gradient
 boosting, and a gate that promotes a model only if it wins on unseen scenes.
+
+---
+
+## ML-2: Render-time model, training and MLflow (2026-12-14)
+
+### Built
+- **MLflow in the cluster** (`infra/k8s/ml/mlflow.yaml`): a `mlflow` database in
+  our Postgres (CloudNativePG `Database`), model files in `s3://mlflow` (SeaweedFS),
+  served through MLflow. A NetworkPolicy lets in only pods labelled
+  `reelfarm.io/mlflow-client`. `make mlflow` opens the UI.
+- **`ml/` package and the `reelfarm-ml:0.1.0` image**: one image for the MLflow server,
+  training and (ML-3) the predictor.
+  `reelfarm_ml/data.py` is the one place that builds model inputs;
+  `make dataset` uses it too.
+- **`make train`**: a Kubernetes Job (`jobs/train.yaml`) that reads Postgres, trains
+  HistGradientBoosting on log(seconds), and logs parameters, the dataset, CV and test
+  metrics and the model, then registers a version.
+- **Gate**: `@champion` only if it beats the baseline and the current champion
+  on 5 held-out scenes that no model trains on.
+- CI runs the ML tests (5: features, the stable split, promote then refuse a tie).
+
+### Verified
+- `make train` in the cluster: 516 train rows, 168 test rows on 5 unseen scenes.
+  CV MAPE 12.5% ± 1.7%; baseline 14.9%; model **10.9%** (MAE 1.3 s) → v1 `@champion`.
+- In tests, a second identical run gets "gate failed" and the alias stays on v1.
+- Model files are in `s3://mlflow`; the registry is in Postgres; the UI shows v1
+  `@champion` with its gate tags.
+- The API pod (no client label) can't reach MLflow; a port-forward can.
+
+### Learned
+- **MLflow 3 is not small.** The server starts ~8 background job workers for GenAI
+  features (~250 MB each) and was OOM-killed at 1 GiB.
+  `MLFLOW_SERVER_ENABLE_JOB_EXECUTION=false` brings it down to ~0.5 GB.
+- **MLflow checks the Host header** (against DNS rebinding). Kubernetes probes use
+  the pod IP, so they got 403 and the pod kept restarting: the probes now send
+  `Host: localhost:5000`.
+- **SQLAlchemy 2.1 defaults to psycopg 3** for `postgresql://`; we name the driver
+  (`postgresql+psycopg2://`).
+- **skops instead of pickle.** MLflow now saves scikit-learn models in a safe format
+  and asks you to trust tree types by name. We trust exactly one.
+- **The baseline is strong.** Seconds ∝ samples × pixels already gets within 15%;
+  the model's gain (to 11%) comes from sharing, the fixed per-frame cost and scene
+  facts. Saying this honestly is part of the result.
+
+### Next
+ML-3: a predictor service that loads `@champion`, an estimate in the New job form,
+and prediction error in Prometheus/Grafana.
+
+---
+
+## ML-3: Render-time model, serving and monitoring (2026-12-15)
+
+### Built
+- **Predictor** (`ml/reelfarm_ml/serve.py`, `infra/k8s/ml/predictor.yaml`): FastAPI
+  serving `render-time@champion`. Every 30 s it checks the alias and swaps models
+  only after a full load and a warm-up prediction. It isn't ready without a model.
+  Only the API and Prometheus may call it.
+- **API 0.9.1** `POST /estimate`: seconds per frame from the predictor, turned into
+  workers, wall time and cost (spot vs on-demand, the same cost model as real
+  attempts). Every job stores its estimate and model version (migration 0006).
+  An estimate never blocks a job (3 s timeout).
+- **Drift monitoring**: when a job finishes, |actual − predicted| / actual and
+  actual / predicted go to Prometheus, labelled by model version. A new Grafana
+  row shows the model served, jobs judged, mean error, bias, failed estimates,
+  predictor latency, and error over time.
+- **UI 0.3.0**: the New job form shows the estimate as you type (debounced); the job
+  page shows "Estimated X … took Y (±%)". `make e2e` checks both.
+
+### Verified
+- `/estimate` for 12 frames of demo-c3: 16 samples ~38 s, $0.0015 spot / $0.0026
+  on-demand; 64 samples ~3.7× the compute; 25% resolution much cheaper.
+- `make e2e` passes with the estimate box and the estimate-vs-actual line.
+- **Drift, caught and fixed with the loop:** 12 fresh jobs ran ~27% faster than v1
+  predicted (actual/predicted 0.73, mean error 39%). At the same CPU sharing,
+  frames now took 9.9 s vs 15.7 s during the training sweep: the laptop was busier
+  then, which the cluster can't see. `make train` with the new rows → v2 (10.9%
+  vs v1's 12.0% on unseen scenes) → `@champion`. The predictor switched to v2 within
+  30 s, no redeploy. The next 12 jobs: mean error **23%** (actual/predicted 0.83).
+- Under full render load, 14/15 estimates answered in ~0.2 s. The one failure
+  was the first predict after a restart (cold, > 3 s), hence the warm-up.
+- Prometheus agrees with the database: error by model v1 0.44, v2 0.23.
+
+### Learned
+- **Monitoring found what offline metrics couldn't.** On held-out scenes the
+  model was 11% off. In production it was 39% off, because the machine changed.
+  Both numbers are true; only the second tells you to retrain.
+- **Drift needs enough new data.** ~190 new frames against ~690 old ones moved the
+  error from 39% to 23%, not to 11%. Weighting recent rows, or a feature for load
+  outside the cluster (host CPU), would close the gap.
+- **The predictor shares the CPU with renders.** With 0.1 CPU requested, it was
+  starved and estimates timed out. CPU requests matter for latency, not only for
+  scheduling.
+- **One feature function for training and serving** (`data.model_inputs`) meant
+  zero skew bugs between the two.
+
+### Next
+Use the estimate to pick spot or on-demand per job for a deadline; host-load
+feature; scheduled retraining (a CronJob running `make train`'s Job).
 

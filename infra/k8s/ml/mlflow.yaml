@@ -1,0 +1,109 @@
+# MLflow: experiment tracking and the model registry, self-hosted.
+#   runs, params, metrics, registry -> database "mlflow" in our Postgres
+#   model files                     -> s3://mlflow, served through MLflow itself
+#                                      (--serve-artifacts), so clients need no S3 keys
+# No login: only pods labelled reelfarm.io/mlflow-client may reach it, and
+# people use `make mlflow` (a port-forward).
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: mlflow
+  namespace: reelfarm
+  labels: { app.kubernetes.io/part-of: reelfarm }
+spec:
+  name: mlflow
+  owner: app
+  cluster: { name: reelfarm-db }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mlflow
+  namespace: reelfarm
+  labels: { app.kubernetes.io/name: mlflow, app.kubernetes.io/part-of: reelfarm }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: mlflow }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: mlflow, app.kubernetes.io/part-of: reelfarm }
+    spec:
+      nodeSelector:
+        reelfarm.io/pool: on-demand
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: mlflow
+          image: reelfarm-ml:0.2.1
+          command: [sh, -c]
+          # The app user's URI ends in /app; MLflow gets its own database. Name the
+          # driver: SQLAlchemy 2.1 defaults to psycopg 3, the image has psycopg2.
+          args:
+            - >-
+              U="${APP_DB_URI#postgresql://}" &&
+              exec mlflow server --host 0.0.0.0 --port 5000 --workers 1
+              --backend-store-uri "postgresql+psycopg2://${U%/app}/mlflow"
+              --serve-artifacts --artifacts-destination s3://mlflow
+              --allowed-hosts "mlflow,mlflow:5000,mlflow.reelfarm.svc:5000,localhost:5000,127.0.0.1:5000"
+          env:
+            - name: APP_DB_URI
+              valueFrom: { secretKeyRef: { name: reelfarm-db-app, key: uri } }
+            # MLflow 3 starts ~8 background job workers (~250 MB each) for its
+            # GenAI features; we only track runs and serve the registry.
+            - name: MLFLOW_SERVER_ENABLE_JOB_EXECUTION
+              value: "false"
+            - name: MLFLOW_S3_ENDPOINT_URL
+              value: http://seaweedfs:8333
+            - name: AWS_DEFAULT_REGION
+              value: us-east-1
+          envFrom:
+            - secretRef: { name: s3-credentials }
+          ports:
+            - { name: http, containerPort: 5000 }
+          # Probes send an allowed Host: MLflow rejects the pod IP (--allowed-hosts).
+          startupProbe:  # first start creates the tables: give it 3 minutes
+            httpGet: { path: /health, port: http, httpHeaders: [{ name: Host, value: localhost:5000 }] }
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            httpGet: { path: /health, port: http, httpHeaders: [{ name: Host, value: localhost:5000 }] }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /health, port: http, httpHeaders: [{ name: Host, value: localhost:5000 }] }
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 100m, memory: 512Mi }  # ~500 MB: launcher + uvicorn
+            limits: { memory: 1Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mlflow
+  namespace: reelfarm
+  labels: { app.kubernetes.io/name: mlflow, app.kubernetes.io/part-of: reelfarm }
+spec:
+  selector: { app.kubernetes.io/name: mlflow }
+  ports:
+    - { name: http, port: 5000, targetPort: http }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mlflow-clients-only
+  namespace: reelfarm
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: mlflow }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { reelfarm.io/mlflow-client: "true" }
+      ports:
+        - { port: 5000, protocol: TCP }

@@ -31,7 +31,7 @@ export async function GET(req: NextRequest, ctx: Ctx) {
 
 export async function POST(req: NextRequest, ctx: Ctx) {
   const path = (await ctx.params).path.join("/");
-  if (path !== "jobs") return new Response("not found", { status: 404 });
+  if (path !== "jobs" && path !== "estimate") return new Response("not found", { status: 404 });
   return forward(req, path, {
     method: "POST",
     headers: { "content-type": "application/json" },

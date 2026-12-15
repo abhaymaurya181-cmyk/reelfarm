@@ -125,6 +125,30 @@ panels.append({
                  "query": '{resource.service.name="reelfarm-api" && name="POST /jobs"}', "limit": 20}],
 })
 
+# Render-time model (ML-3, ADR 0011): is the estimate still right?
+ERR = "reelfarm_prediction_abs_error_ratio"
+JUDGED = f"sum(increase({ERR}_count[{W}]))"
+panels += [
+    stat("Model served", "max(reelfarm_predictor_model_version)", 0, 56,
+         desc="Version of render-time@champion the predictor is serving. Moves by itself after make train promotes one."),
+    stat("Jobs judged (24h)", f"{JUDGED} or vector(0)", 4, 56,
+         desc="Finished jobs that had an estimate at submit"),
+    stat("Mean error (24h)", f"100 * sum(increase({ERR}_sum[{W}])) / {JUDGED}", 8, 56, unit="percent",
+         desc="|actual - predicted| / actual compute seconds, averaged over finished jobs. Training: ~11% per frame."),
+    stat("Actual / predicted (24h)",
+         f"sum(increase(reelfarm_prediction_actual_over_predicted_sum[{W}])) / {JUDGED}", 12, 56, decimals=2,
+         desc="Above 1: jobs take longer than estimated (bias). Watch it drift."),
+    stat("Estimates failed (24h)", f'sum(increase(reelfarm_estimates_total{{result="failed"}}[{W}])) or vector(0)',
+         16, 56, desc="Predictor down or no champion: jobs still run, without an estimate"),
+    stat("Predictor p95 latency", "histogram_quantile(0.95, sum by (le) (rate(reelfarm_predictor_seconds_bucket[5m])))",
+         20, 56, unit="s", decimals=3),
+    ts("Prediction error per finished job (mean over 30 min windows)", [
+        q(f"100 * sum by (model_version) (increase({ERR}_sum[30m])) / sum by (model_version) (increase({ERR}_count[30m]))",
+          "model v{{model_version}}"),
+    ], 0, 60, unit="percent", w=24,
+       desc="Drift shows up here first: new kinds of scenes, a busier farm, or a new Blender. Retrain when it rises."),
+]
+
 for i, p in enumerate(panels, start=1):
     p["id"] = i
 

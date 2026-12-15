@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Waypoints } from "lucide-react";
-import { api, isActive } from "@/lib/api";
-import { duration } from "@/lib/utils";
+import { api, isActive, type Job } from "@/lib/api";
+import { duration, secs } from "@/lib/utils";
 import { CostPanel } from "./cost-panel";
 import { FrameGrid } from "./frame-grid";
 import { StatusBadge } from "./ui/badge";
@@ -68,6 +68,7 @@ export function JobView({ id, grafanaUrl }: { id: string; grafanaUrl: string }) 
         <p className="mt-1 text-sm text-zinc-500">
           {j.scene} · frames {j.frame_start}–{j.frame_end} · {j.samples} samples · {j.resolution_pct}% · {duration(j.started_at, j.finished_at)}
         </p>
+        <EstimateLine job={j} />
         <div className="mt-3 max-w-xl"><JobProgress progress={j.progress} /></div>
       </div>
       <FrameGrid jobId={j.id} frames={j.frames ?? []} />
@@ -75,3 +76,19 @@ export function JobView({ id, grafanaUrl }: { id: string; grafanaUrl: string }) 
     </div>
   );
 }
+
+/** The estimate made at submit next to what the kept frames took (ML-3). */
+function EstimateLine({ job }: { job: Job }) {
+  if (job.predicted_seconds == null) return null;
+  const frames = job.frames ?? [];
+  const actual = frames.reduce((sum, f) => sum + (f.status === "done" ? (f.wall_seconds ?? 0) : 0), 0);
+  const done = job.status === "done";
+  const off = done && actual > 0 ? Math.round((100 * (actual - job.predicted_seconds)) / job.predicted_seconds) : null;
+  return (
+    <p className="mt-1 text-sm text-zinc-500">
+      Estimated {secs(job.predicted_seconds)} of render time (model v{job.model_version})
+      {done && <> · took {secs(actual)} ({off! >= 0 ? "+" : ""}{off}%)</>}
+    </p>
+  );
+}
+

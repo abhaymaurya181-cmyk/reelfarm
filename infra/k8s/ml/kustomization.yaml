@@ -1,0 +1,7 @@
+# The render-time model (ADR 0011): MLflow and, from ML-3, the predictor.
+# kind only for now: MLflow keeps models in SeaweedFS (s3://mlflow).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - mlflow.yaml
+  - predictor.yaml

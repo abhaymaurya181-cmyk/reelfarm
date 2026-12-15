@@ -44,6 +44,7 @@ real production engineering, not a tutorial.
 | Cost / carbon | Own per-frame calculation (`costmodel.toml`, docs/METHODOLOGY.md) |
 | UI | Next.js + TypeScript, Tailwind, TanStack Query, Recharts; backend-for-frontend proxy |
 | Cloud + IaC | GKE Standard with a spot node pool (min 0), Terraform |
+| Render-time model | scikit-learn (HistGradientBoosting), MLflow (tracking + registry, self-hosted), FastAPI predictor (ADR 0011) |
 
 ## Conventions
 
@@ -112,6 +113,9 @@ make e2e         # Playwright smoke test against make ui
 make record-demo # re-record docs/demo/demo.{mp4,gif} (Playwright + demo.sh + ffmpeg)
 make sweep       # ML-1: varied scenes/samples/resolution/load through the farm (~40 min)
 make dataset     # ML-1: export ml/data/renders.csv (training table) + summary
+make train       # ML-2: train in the cluster; MLflow logs it; gate -> @champion
+make mlflow      # ML-2: MLflow UI on http://localhost:5000
+                 # ML-3: predictor follows @champion by itself; POST /estimate in the API
 make down     # delete the cluster
 # GKE (Phase 8): uses the gcloud configuration "reelfarm" and ~/.kube/reelfarm-gke only
 make gke-bootstrap  # project, state bucket, terraform.tfvars

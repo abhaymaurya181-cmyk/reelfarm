@@ -1,0 +1,40 @@
+# Train the render-time model once (make train): rows from Postgres, results
+# and the model to MLflow, promoted to @champion only if it passes the gate
+# (ml/reelfarm_ml/train.py). generateName: every run is a new Job.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  generateName: train-
+  namespace: reelfarm
+  labels: { app.kubernetes.io/name: train, app.kubernetes.io/part-of: reelfarm }
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: train
+        reelfarm.io/mlflow-client: "true"
+    spec:
+      restartPolicy: Never
+      nodeSelector:
+        reelfarm.io/pool: on-demand
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: train
+          image: reelfarm-ml:0.2.1
+          command: [python, -m, reelfarm_ml.train]
+          env:
+            - name: DATABASE_URL
+              valueFrom: { secretKeyRef: { name: reelfarm-db-app, key: uri } }
+            - name: MLFLOW_TRACKING_URI
+              value: http://mlflow:5000
+          resources:
+            requests: { cpu: 500m, memory: 512Mi }
+            limits: { memory: 1536Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }

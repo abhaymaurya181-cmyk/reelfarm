@@ -2,9 +2,47 @@
  "openapi": "3.1.0",
  "info": {
   "title": "ReelFarm",
-  "version": "0.8.0"
+  "version": "0.9.1"
  },
  "paths": {
+  "/estimate": {
+   "post": {
+    "summary": "Estimate Job",
+    "operationId": "estimate_job_estimate_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/JobIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/EstimateOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/jobs": {
    "post": {
     "summary": "Create Job",
@@ -495,6 +533,57 @@
     ],
     "title": "CostModelInfo"
    },
+   "EstimateOut": {
+    "properties": {
+     "model_version": {
+      "type": "string",
+      "title": "Model Version"
+     },
+     "frames": {
+      "type": "integer",
+      "title": "Frames"
+     },
+     "workers": {
+      "type": "integer",
+      "title": "Workers",
+      "description": "workers expected to render at once"
+     },
+     "seconds_per_frame": {
+      "type": "number",
+      "title": "Seconds Per Frame"
+     },
+     "compute_seconds": {
+      "type": "number",
+      "title": "Compute Seconds",
+      "description": "sum over frames: what is paid for"
+     },
+     "wall_seconds": {
+      "type": "number",
+      "title": "Wall Seconds",
+      "description": "submit to last frame, incl. scale-from-zero"
+     },
+     "spot_usd": {
+      "type": "number",
+      "title": "Spot Usd"
+     },
+     "on_demand_usd": {
+      "type": "number",
+      "title": "On Demand Usd"
+     }
+    },
+    "type": "object",
+    "required": [
+     "model_version",
+     "frames",
+     "workers",
+     "seconds_per_frame",
+     "compute_seconds",
+     "wall_seconds",
+     "spot_usd",
+     "on_demand_usd"
+    ],
+    "title": "EstimateOut"
+   },
    "FrameCost": {
     "properties": {
      "frame": {
@@ -835,6 +924,28 @@
      "resolution_pct": {
       "type": "integer",
       "title": "Resolution Pct"
+     },
+     "predicted_seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Predicted Seconds"
+     },
+     "model_version": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model Version"
      },
      "status": {
       "type": "string",

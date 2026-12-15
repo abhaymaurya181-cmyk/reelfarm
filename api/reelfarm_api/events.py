@@ -13,6 +13,7 @@ from datetime import datetime
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from . import metrics
 from .costing import dead_attempts, price
 from .models import Attempt, Frame, Job
 
@@ -145,5 +146,19 @@ async def update_job_status(session: AsyncSession, job: Job) -> None:
     total = sum(counts.values())
     finished = counts.get("done", 0) + counts.get("failed", 0)
     if total and finished == total:
+        was = job.status
         job.status = "failed" if counts.get("failed") else "done"
         job.finished_at = job.finished_at or func.now()
+        if job.status == "done" and was != "done" and job.predicted_seconds:
+            await judge_prediction(session, job)
+
+
+async def judge_prediction(session: AsyncSession, job: Job) -> None:
+    """Compare the estimate made at submit with what the kept frames took."""
+    actual = await session.scalar(select(func.sum(Attempt.wall_seconds)).where(
+        Attempt.job_id == job.id, Attempt.counted, Attempt.status == "done"))
+    if not actual:
+        return
+    v = job.model_version or "unknown"
+    metrics.PREDICTION_ERROR.labels(v).observe(abs(actual - job.predicted_seconds) / actual)
+    metrics.PREDICTION_BIAS.labels(v).observe(actual / job.predicted_seconds)

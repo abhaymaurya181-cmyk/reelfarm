@@ -29,6 +29,7 @@ How it was built, phase by phase: [docs/progress.md](docs/progress.md).
 | Keyless security | Workload Identity for pods, GitHub OIDC for CI: no service-account keys anywhere |
 | CI | Tests, API contract check, manifest render, dashboard drift check; images pushed per commit SHA |
 | Product UI | Next.js dashboard with a live frame grid and cost panel, behind an allowlist proxy; Playwright end-to-end test |
+| MLOps | Render-time model: training data from the farm itself, MLflow tracking and registry (self-hosted), a promotion gate on unseen scenes, a predictor that follows the `@champion` alias, live drift monitoring in Grafana |
 
 ## Architecture
 
@@ -50,6 +51,10 @@ flowchart LR
   api -- "thumbnails" --> s3
   api & w -. "metrics" .-> prom["Prometheus<br/>+ Grafana"]
   api & w -. "OTel traces" .-> tempo["OTel Collector<br/>→ Tempo"]
+  api -- "estimate" --> pred["Predictor<br/>render-time@champion"]
+  train["Training Job"] -- "runs, models" --> mlflow[("MLflow<br/>Postgres + S3")]
+  pg -- "training rows" --> train
+  pred -- "follows alias" --> mlflow
 ```
 
 - **Only the API writes to Postgres.** Workers report events through NATS. A
@@ -79,6 +84,7 @@ All numbers come from real runs and are recorded in [docs/progress.md](docs/prog
 | Cost, 12 frames on GKE | $0.00099 total; spot saved 39.8% vs on-demand; 0.17 g CO2e |
 | Same job, cleaner grid | 0.01 g CO2e in europe-north1 (39 g/kWh) vs 0.17 g in Mumbai (679 g/kWh) |
 | Tracing | one trace per job across API and workers (153 spans for a 6-frame job); retries are visible |
+| Render-time model | 10.9% mean error per frame on unseen scenes (baseline 14.9–16.6%). Live, drift took job error to 39%; retraining (gate → `@champion` → predictor swapped in 30 s, no redeploy) brought it to 23% ([details](docs/progress.md#ml-3-render-time-model-serving-and-monitoring-2026-12-15)) |
 
 ## Run it
 
@@ -101,6 +107,7 @@ More targets:
 - `make watch`: queue and workers, live
 - `make e2e`: browser test
 - `make record-demo`: record the video again
+- `make sweep`, `make dataset`, `make train`, `make mlflow`: the render-time model (data, training, MLflow UI)
 - `make down`: delete the cluster
 
 ### On GKE
@@ -133,11 +140,12 @@ Each choice, the options considered and why, is in [docs/decisions](docs/decisio
 7. [Cost and carbon](docs/decisions/0008-cost-and-carbon.md), with the [methodology](docs/METHODOLOGY.md)
 8. [Web UI](docs/decisions/0009-web-ui.md)
 9. [GKE, Terraform, keyless CI](docs/decisions/0010-gke.md)
+10. [Render-time model](docs/decisions/0011-render-time-model.md): data, MLflow, gate, serving, drift
 
 ## What I would build next
 
-- **Predict render time** from scene features (an ML model with experiment
-  tracking), and use the prediction to choose spot or on-demand for each job.
+- **Use the render-time estimate to schedule:** pick spot or on-demand per job to
+  meet a deadline, and retrain on a schedule.
 - **Carbon-aware placement:** run flexible jobs in the region or at the hour with the
   cleanest grid.
 - **A GPU worker pool** with its own price and power figures.
@@ -150,6 +158,7 @@ Each choice, the options considered and why, is in [docs/decisions](docs/decisio
 api/        job API (FastAPI, SQLAlchemy, Alembic), event recorder, cost model
 worker/     render worker (Blender + Python), queue consumer, storage backends
 ui/         Next.js web UI, allowlist proxy, Playwright tests
+ml/         render-time model: features, training + gate, predictor, data snapshot
 infra/      kind config, Helm values, Kustomize base + overlays, Terraform
 scripts/    everything behind the make targets
 docs/       plan, progress, decisions, methodology, demo video

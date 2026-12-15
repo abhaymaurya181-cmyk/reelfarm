@@ -23,7 +23,9 @@ class Job(Base):
     frame_end: Mapped[int] = mapped_column(Integer)
     samples: Mapped[int] = mapped_column(Integer)
     resolution_pct: Mapped[int] = mapped_column(Integer, default=100, server_default="100")
-    scene_features: Mapped[dict | None] = mapped_column(JSONB)  # from <scene>.json at submit
+    predicted_seconds: Mapped[float | None] = mapped_column(Float)  # compute, estimated at submit
+    model_version: Mapped[str | None] = mapped_column(String(32))   # which model estimated it
+    scene_features: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))  # <scene>.json at submit
     status: Mapped[str] = mapped_column(String(16), default="queued")  # queued|running|done|failed
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

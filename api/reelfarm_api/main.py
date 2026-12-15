@@ -1,6 +1,7 @@
 """ReelFarm job API.
 
 POST /jobs        submit a render job (scene + frame range + samples + resolution)
+POST /estimate    how long and how much, before submitting (render-time model)
 GET  /jobs        list jobs with progress
 GET  /jobs/{id}   one job with every frame
 GET  /jobs/{id}/attempts  every delivery of every frame, incl. wasted re-renders
@@ -16,13 +17,14 @@ import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime
 
+import httpx
 import nats
 from fastapi import FastAPI, HTTPException, Response
 from prometheus_client import make_asgi_app
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import func, select, text
 
-from . import cost_report, metrics, queue, storage, tracing
+from . import cost_report, estimate, metrics, queue, storage, tracing
 from .config import settings
 from .db import Session, engine
 from .models import Attempt, Frame, Job
@@ -38,14 +40,16 @@ async def lifespan(app: FastAPI):
     stop = asyncio.Event()
     recorder = asyncio.create_task(queue.record_events(js, stop))
     app.state.nc, app.state.js = nc, js
+    app.state.http = httpx.AsyncClient()
     yield
+    await app.state.http.aclose()
     stop.set()
     await recorder
     await nc.drain()
     await engine.dispose()
 
 
-app = FastAPI(title="ReelFarm", version="0.8.0", lifespan=lifespan)
+app = FastAPI(title="ReelFarm", version="0.9.1", lifespan=lifespan)
 app.mount("/metrics", make_asgi_app())
 tracing.setup(app, engine)
 
@@ -84,6 +88,8 @@ class JobOut(BaseModel):
     frame_end: int
     samples: int
     resolution_pct: int
+    predicted_seconds: float | None = None
+    model_version: str | None = None
     status: str
     progress: dict[str, int]
     created_at: datetime
@@ -125,20 +131,61 @@ def to_out(job: Job, progress: dict, frames=None) -> JobOut:
     return JobOut(
         id=job.id, scene=job.scene_key, frame_start=job.frame_start, frame_end=job.frame_end,
         samples=job.samples, resolution_pct=job.resolution_pct, status=job.status,
+        predicted_seconds=job.predicted_seconds, model_version=job.model_version,
         progress={**progress, "total": job.frame_end - job.frame_start + 1},
         created_at=job.created_at, started_at=job.started_at, finished_at=job.finished_at,
         frames=[FrameOut.model_validate(f, from_attributes=True) for f in frames] if frames is not None else None,
     )
 
 
+class EstimateOut(BaseModel):
+    model_version: str
+    frames: int
+    workers: int = Field(description="workers expected to render at once")
+    seconds_per_frame: float
+    compute_seconds: float = Field(description="sum over frames: what is paid for")
+    wall_seconds: float = Field(description="submit to last frame, incl. scale-from-zero")
+    spot_usd: float
+    on_demand_usd: float
+
+
+async def try_predict(features: dict | None, body: JobIn) -> dict | None:
+    """The predictor's answer, or None. An estimate never blocks a job."""
+    if not features or not settings.predictor_url:
+        return None
+    try:
+        out = await estimate.predict(app.state.http, features, body.samples, body.resolution_pct,
+                                     body.frame_start, body.frame_end)
+        metrics.ESTIMATES.labels("ok").inc()
+        return out
+    except Exception as e:
+        metrics.ESTIMATES.labels("failed").inc()
+        logging.getLogger(__name__).warning("estimate failed: %s %s", type(e).__name__, str(e)[:200])
+        return None
+
+
+@app.post("/estimate", response_model=EstimateOut)
+async def estimate_job(body: JobIn) -> EstimateOut:
+    features = await asyncio.to_thread(storage.scene_features, body.scene)  # JobIn checked the range
+    if not features:
+        raise HTTPException(404, "no estimate: this scene has no features file")
+    predicted = await try_predict(features, body)
+    if predicted is None:
+        raise HTTPException(503, "no estimate: the predictor is unavailable")
+    return EstimateOut(model_version=predicted["model_version"], **estimate.plan(predicted["seconds"]))
+
+
 @app.post("/jobs", status_code=201, response_model=JobOut)
 async def create_job(body: JobIn) -> JobOut:
     frames = range(body.frame_start, body.frame_end + 1)
     features = await asyncio.to_thread(storage.scene_features, body.scene)
+    predicted = await try_predict(features, body)
     async with Session.begin() as session:
         job = Job(scene_key=body.scene, frame_start=body.frame_start,
                   frame_end=body.frame_end, samples=body.samples,
-                  resolution_pct=body.resolution_pct, scene_features=features)
+                  resolution_pct=body.resolution_pct, scene_features=features,
+                  predicted_seconds=sum(predicted["seconds"]) if predicted else None,
+                  model_version=predicted["model_version"] if predicted else None)
         session.add(job)
         await session.flush()
         session.add_all(Frame(job_id=job.id, frame=f) for f in frames)

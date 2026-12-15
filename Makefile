@@ -1,4 +1,4 @@
-.PHONY: up down status render-one deploy submit-job watch chaos demo record-demo e2e sweep dataset grafana dashboard cost ui api-types gke-bootstrap gke-up gke-down gke-delete gke-submit gke-ui gke-grafana gke-status
+.PHONY: up down status render-one deploy submit-job watch chaos demo record-demo e2e sweep dataset grafana dashboard cost ui api-types gke-bootstrap gke-up gke-down gke-delete gke-submit gke-ui gke-grafana gke-status train mlflow
 
 up:      ## Create the kind cluster, storage, NATS, Postgres and KEDA
 	./scripts/cluster-up.sh
@@ -36,6 +36,12 @@ e2e:         ## Phase 9: browser smoke test against make ui (submit a job, see i
 
 sweep:       ## ML-1: render varied scenes/samples/load through the farm (training data, ~30 min)
 	python3 scripts/sweep.py
+
+train: ## ML-2: train the render-time model in the cluster (MLflow, gate, @champion)
+	./scripts/train.sh
+
+mlflow: ## ML-2: open MLflow on http://localhost:5000 (port-forward)
+	kubectl -n reelfarm port-forward svc/mlflow 5000:5000
 
 dataset:     ## ML-1: export the training table to ml/data/renders.csv and summarise it
 	python3 scripts/dataset.py

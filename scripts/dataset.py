@@ -20,19 +20,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "ml/data/renders.csv"
-
-QUERY = """
-select a.job_id, a.frame, j.scene_key, j.samples, j.resolution_pct, j.scene_features::text as features,
-       a.sharing_workers, a.wall_seconds, a.cpu_seconds, a.node, a.pool, a.instance_type,
-       a.cpu_request, a.started_at
-from attempts a join jobs j on j.id = a.job_id
-where a.status = 'done' and a.counted
-  and j.scene_features is not null and a.sharing_workers is not null
-order by a.started_at
-"""
-
-FEATURES = ["complexity", "seed", "objects", "triangles", "vertices", "mesh_detail", "lights",
-            "materials", "metallic_materials", "resolution_x", "resolution_y", "frames"]
+sys.path.insert(0, str(ROOT / "ml"))
+from reelfarm_ml.data import QUERY, flatten  # noqa: E402  (stdlib only)
 
 
 def fetch() -> list[dict]:
@@ -40,15 +29,7 @@ def fetch() -> list[dict]:
     out = subprocess.run(["kubectl", "-n", "reelfarm", "exec", "reelfarm-db-1", "-c", "postgres", "--",
                           "psql", "-U", "postgres", "-d", "app", "-c", sql],
                          check=True, capture_output=True, text=True).stdout
-    rows = []
-    for r in csv.DictReader(io.StringIO(out)):
-        f = json.loads(r.pop("features"))
-        r.update({f"scene_{k}": f.get(k) for k in FEATURES})
-        # Where in the camera orbit this frame is (0..1): views differ in cost.
-        pct = int(r["resolution_pct"]) / 100
-        r["pixels"] = round(int(f["resolution_x"]) * pct) * round(int(f["resolution_y"]) * pct)
-        r["orbit"] = round((int(r["frame"]) - 1) / max(int(f.get("frames", 100)) - 1, 1), 4)
-        rows.append(r)
+    rows = [flatten(r) for r in csv.DictReader(io.StringIO(out))]
     return rows
 
 

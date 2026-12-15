@@ -53,8 +53,8 @@ kubectl -n "$NS" create secret generic s3-credentials \
 kubectl apply -k infra/k8s/storage
 kubectl -n "$NS" rollout status deploy/seaweedfs --timeout=180s
 
-# 5. Buckets: scenes (inputs) and frames (rendered output)
-for bucket in scenes frames; do
+# 5. Buckets: scenes (inputs), frames (rendered output), mlflow (models, ADR 0011)
+for bucket in scenes frames mlflow; do
   echo "s3.bucket.create -name $bucket" \
     | kubectl -n "$NS" exec -i deploy/seaweedfs -- weed shell -master=localhost:9333 >/dev/null 2>&1 || true
 done

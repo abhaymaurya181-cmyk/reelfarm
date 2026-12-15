@@ -29,6 +29,10 @@ jobs:
       - name: API tests
         working-directory: api
         run: uv run --frozen pytest -q
+      - name: ML tests (features, training, promotion gate)
+        working-directory: ml
+        env: { MLFLOW_DISABLE_AGENT_HINT: "1", GIT_PYTHON_REFRESH: quiet }
+        run: uv run --frozen pytest -q -p no:warnings
       - name: Worker imports
         working-directory: worker
         run: uv run --frozen python -c "import reelfarm_worker.queue_worker, reelfarm_worker.storage"

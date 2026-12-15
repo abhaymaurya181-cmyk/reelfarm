@@ -8,6 +8,7 @@ export type Frame = S["FrameOut"];
 export type JobIn = S["JobIn"];
 export type JobCost = S["JobCost"];
 export type Scene = S["SceneOut"];
+export type Estimate = S["EstimateOut"];
 
 async function get<T>(path: string): Promise<T> {
   const res = await fetch(`/api/${path}`);
@@ -21,6 +22,17 @@ export const api = {
   cost: (id: string) => get<JobCost>(`jobs/${id}/cost`),
   scenes: () => get<Scene[]>("scenes"),
   frameImage: (id: string, frame: number) => `/api/jobs/${id}/frames/${frame}/image`,
+  /** null: no estimate (no model yet, or the scene has no features). */
+  async estimate(body: JobIn): Promise<Estimate | null> {
+    const res = await fetch("/api/estimate", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (res.status === 404 || res.status === 503) return null;
+    if (!res.ok) throw new Error(res.statusText);
+    return res.json() as Promise<Estimate>;
+  },
   async submit(body: JobIn): Promise<Job> {
     const res = await fetch("/api/jobs", {
       method: "POST",

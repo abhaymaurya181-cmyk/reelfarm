@@ -60,7 +60,8 @@ Each phase ends in a demo.
 
 All phases were done on 2026-12-14; see [progress.md](progress.md).
 
-**Stretch (after phase 9):** ML render-time predictor with experiment tracking,
+**Stretch (after phase 9):** ML render-time predictor with experiment tracking
+(done 2026-12-15 as ML-1 to ML-3, [ADR 0011](decisions/0011-render-time-model.md)),
 carbon-aware region choice, GPU worker pool, a Go operator with a `RenderJob` CRD.
 
 ## Definition of done
